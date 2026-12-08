@@ -222,7 +222,11 @@ struct AuthorProfileSheet: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(.black.opacity(0.40)).background(.ultraThinMaterial))
+                .background {
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Circle().fill(.black.opacity(0.40)))
+                }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close profile")
@@ -266,7 +270,11 @@ struct AuthorProfileSheet: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(.black.opacity(0.40)).background(.ultraThinMaterial))
+                .background {
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Circle().fill(.black.opacity(0.40)))
+                }
         }
         .overlay {
             GeometryReader { geo in

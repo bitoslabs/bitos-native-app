@@ -33,6 +33,9 @@ struct RootView: View {
     @State private var showOnboarding = !OnboardingPrefs.hasOnboarded
     @State private var showDiscover = false
     @State private var showMore = false
+    /// Deferred Discover trigger when opened from inside the More sheet so
+    /// SwiftUI finishes dismissing More before presenting Discover.
+    @State private var pendingDiscoverFromMore = false
     /** Prototype `openCreateSheet`: the center ＋ picker. */
     @State private var showCreateSheet = false
     /** The Create sheet's New note row opens the full-page composer. */
@@ -183,7 +186,10 @@ struct RootView: View {
                 .badge(activityBadge)
 
             deferred(.you) {
-                ProfileView(store: environment.identityStore)
+                ProfileView(
+                    store: environment.identityStore,
+                    onOpenMore: { showMore = true }
+                )
             }
             .tag(AppDestination.you)
             .tabItem { Label { Text("You") } icon: { AppIcons.image(for: AppIcons.userProfile) } }
@@ -384,10 +390,15 @@ struct RootView: View {
             CreateView()
                 .preferredColorScheme(BitOSTheme.preferredScheme)
         }
-        .sheet(isPresented: $showMore) {
+        .sheet(isPresented: $showMore, onDismiss: {
+            if pendingDiscoverFromMore {
+                pendingDiscoverFromMore = false
+                showDiscover = true
+            }
+        }) {
             MoreView(
                 onOpenProfile: { showMore = false; destination = .you },
-                onOpenDiscover: { showMore = false; showDiscover = true }
+                onOpenDiscover: { pendingDiscoverFromMore = true; showMore = false }
             )
             .environment(environment)
             .environment(settings)

@@ -17,8 +17,14 @@ struct ProfileView: View {
     @State private var showEdit = false
     @State private var showSettings = false
     @State private var showZaps = false
+    @State private var showSaved = false
+    @State private var showSwitcher = false
+    @State private var showAddAccount = false
+    @State private var switchTarget: RegisteredAccountRow?
+    @State private var importText = ""
     @State private var showQr = false
     @State private var npubCopied = false
+    @State private var shareLinkCopied = false
     @State private var ownTab = 0
     /// Own-profile content source: a dedicated author-scoped REQ (shared
     /// `authorRequest`) instead of filtering the Home feed window, which
@@ -39,9 +45,11 @@ struct ProfileView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
+    var onOpenMore: () -> Void = {}
 
-    init(store: IdentityStore) {
+    init(store: IdentityStore, onOpenMore: @escaping () -> Void = {}) {
         _store = State(initialValue: store)
+        self.onOpenMore = onOpenMore
     }
 
     var body: some View {
@@ -80,10 +88,43 @@ struct ProfileView: View {
             .toolbar(store.account == nil ? .visible : .hidden, for: .navigationBar)
             .appMenuHost($moreMenu)
             .fullScreenCover(isPresented: $showZaps) {
-            ZapsView { showZaps = false }
-                .environment(identity)
-        }
-        .sheet(isPresented: $showSettings) {
+                ZapsView { showZaps = false }
+                    .environment(identity)
+            }
+            .fullScreenCover(isPresented: $showSaved) {
+                BookmarksView()
+                    .environment(environment)
+            }
+            .fullScreenCover(item: $switchTarget) { target in
+                AccountSwitchOverlayView(
+                    fromPubkey: identity.activeRegistryPubkey ?? identity.account?.pubkeyHex,
+                    toPubkey: target.pubkeyHex,
+                    toName: target.displayName ?? (String(target.npub.prefix(10)) + "\u{2026}"),
+                    switchAction: { identity.switchTo(pubkeyHex: target.pubkeyHex) },
+                    onFinished: { switchTarget = nil }
+                )
+            }
+            .sheet(isPresented: $showSwitcher) {
+                AccountSwitcherSheet(
+                    identity: identity,
+                    settings: settings,
+                    onSwitchTarget: { showSwitcher = false; switchTarget = $0 },
+                    onAddAccount: { showSwitcher = false; showAddAccount = true },
+                    onManage: { showSwitcher = false }
+                )
+                .environment(environment)
+                .environment(settings)
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showAddAccount) {
+                AddAccountSheet(
+                    identity: identity,
+                    importText: $importText
+                )
+                .environment(environment)
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showSettings) {
                 NavigationStack { SettingsView(showDoneButton: true) }
                     .environment(environment)
             }
@@ -273,8 +314,18 @@ struct ProfileView: View {
                     HStack(spacing: BitOSTheme.Spacing.sm) {
                         Spacer()
                         glassPill("Edit cover") { showEdit = true }
-                        glassIcon(AppIcons.share, "Share profile") {
+                        glassIcon(
+                            shareLinkCopied ? AppIcons.check : AppIcons.share,
+                            shareLinkCopied ? "Profile link copied" : "Share profile"
+                        ) {
                             UIPasteboard.general.string = "https://njump.me/\(account.npub)"
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            shareLinkCopied = true
+                        }
+                        .task(id: shareLinkCopied) {
+                            guard shareLinkCopied else { return }
+                            try? await Task.sleep(for: .milliseconds(1_800))
+                            if !Task.isCancelled { shareLinkCopied = false }
                         }
                         glassIcon(AppIcons.settings, "Settings") { showSettings = true }
                     }
@@ -371,6 +422,19 @@ struct ProfileView: View {
                 Spacer()
             }
             .padding(.horizontal, BitOSTheme.Spacing.base)
+            // ── Quick personal shortcuts (Saved · Zaps · More) ──────────
+            HStack(spacing: 8) {
+                profileShortcutChip(icon: AppIcons.bookmark, label: "Saved", tint: BitOSTheme.accent) {
+                    showSaved = true
+                }
+                profileShortcutChip(icon: AppIcons.zap, label: "Zaps", tint: BitOSTheme.zap) {
+                    showZaps = true
+                }
+                profileShortcutChip(icon: "square.grid.2x2", label: "More", tint: BitOSTheme.textSecondary) {
+                    onOpenMore()
+                }
+            }
+            .padding(.horizontal, BitOSTheme.Spacing.base)
             // ── About + info chips (legacy _AboutSection) ───────────────
             ProfileAboutSection(profile: profile)
             // ── Pinned tab rail (Notes · Replies · Bitz · Reposts) ──────
@@ -382,17 +446,28 @@ struct ProfileView: View {
 
     private func identityBlock(_ account: AccountIdentity, _ profile: ProfileMetadata?) -> some View {
         VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Text(profile?.bestDisplayName ?? "Anonymous")
-                    .font(.system(size: 24, weight: .heavy))
-                    .lineLimit(1)
-                if let nip05 = profile?.nip05, !nip05.isEmpty {
-                    Image(systemName: AppIcons.checkCircle)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(BitOSTheme.cyan)
-                        .accessibilityLabel("NIP-05 verified")
+            Button {
+                showSwitcher = true
+            } label: {
+                HStack(spacing: 5) {
+                    Text(profile?.bestDisplayName ?? "Anonymous")
+                        .font(.system(size: 24, weight: .heavy))
+                        .foregroundStyle(BitOSTheme.textPrimary)
+                        .lineLimit(1)
+                    if let nip05 = profile?.nip05, !nip05.isEmpty {
+                        Image(systemName: AppIcons.checkCircle)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(BitOSTheme.cyan)
+                            .accessibilityLabel("NIP-05 verified")
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(BitOSTheme.textTertiary)
+                        .padding(.top, 2)
                 }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Switch account")
             if let username = profile?.name, !username.isEmpty {
                 Text("@\(username)")
                     .font(.system(size: 14))
@@ -638,15 +713,17 @@ struct ProfileView: View {
     private func glassIcon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
                 .background {
                     Circle()
-                        .fill(.black.opacity(0.30))
-                        .background(.ultraThinMaterial)
+                        .fill(.ultraThinMaterial)
+                        .overlay(Circle().fill(.black.opacity(0.32)))
                 }
+                .clipShape(Circle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 
@@ -664,12 +741,42 @@ struct ProfileView: View {
             .padding(.vertical, 6)
             .background {
                 Capsule()
-                    .fill(.black.opacity(0.30))
-                    .background(.ultraThinMaterial)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(.black.opacity(0.32)))
             }
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+
+    private func profileShortcutChip(
+        icon: String,
+        label: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(BitOSTheme.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(BitOSTheme.surfaceElevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(BitOSTheme.border.opacity(0.4), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Completion card (legacy _ProfileCompletionCard parity)

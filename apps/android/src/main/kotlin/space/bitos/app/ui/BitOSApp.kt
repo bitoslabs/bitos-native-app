@@ -697,6 +697,8 @@ fun BitOSApp(
                                     notifications, algorithmStore, homeViewModel, privacyPrefs,
                                     profileLookup = profileLookup, ownAuthorRepository = ownAuthorRepository,
                                     onOpenZaps = { overlayStack.push(ShellOverlay.Zaps) },
+                                    onOpenSaved = { overlayStack.push(ShellOverlay.Bookmarks) },
+                                    onOpenMore = { overlayStack.push(ShellOverlay.More) },
                                     onOpenSettings = { overlayStack.push(ShellOverlay.Settings(null)) },
                                     onOpenBitzPlayer = { author, note ->
                                         overlayStack.push(ShellOverlay.AuthorBitz(author, note))

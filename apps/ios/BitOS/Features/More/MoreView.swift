@@ -46,41 +46,59 @@ struct MoreView: View {
                     let profile = feed.profiles[account.pubkeyHex]
                     Section {
                         HStack(spacing: 12) {
-                            PubkeyAvatarView(pubkey: account.pubkeyHex, size: 48, picture: profile?.picture, label: profile?.bestDisplayName)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text((profile?.displayName ?? profile?.name).flatMap { $0.isEmpty ? nil : $0 } ?? "Your account")
-                                    .font(.system(size: 16, weight: .bold))
-                                Button {
-                                    UIPasteboard.general.string = account.npub
-                                    npubCopied = true
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: npubCopied ? "checkmark" : "doc.on.doc")
-                                            .font(.system(size: 10, weight: .semibold))
-                                        Text(npubCopied ? "Copied" : settings.shortNpub(account.npub))
-                                            .font(.system(size: 11, design: .monospaced))
+                            Button {
+                                onOpenProfile()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    PubkeyAvatarView(pubkey: account.pubkeyHex, size: 48, picture: profile?.picture, label: profile?.bestDisplayName)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text((profile?.displayName ?? profile?.name).flatMap { $0.isEmpty ? nil : $0 } ?? "Your account")
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(BitOSTheme.textPrimary)
+                                        Button {
+                                            UIPasteboard.general.string = account.npub
+                                            npubCopied = true
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: npubCopied ? "checkmark" : "doc.on.doc")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                Text(npubCopied ? "Copied" : settings.shortNpub(account.npub))
+                                                    .font(.system(size: 11, design: .monospaced))
+                                            }
+                                            .foregroundStyle(npubCopied ? BitOSTheme.success : BitOSTheme.accent)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(BitOSTheme.surfaceElevated, in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .task(id: npubCopied) {
+                                            guard npubCopied else { return }
+                                            try? await Task.sleep(for: .milliseconds(1_800))
+                                            if !Task.isCancelled { npubCopied = false }
+                                        }
                                     }
-                                    .foregroundStyle(npubCopied ? BitOSTheme.success : BitOSTheme.accent)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(BitOSTheme.surfaceElevated, in: Capsule())
+                                    Spacer(minLength: 0)
                                 }
-                                .buttonStyle(.plain)
-                                .task(id: npubCopied) {
-                                    guard npubCopied else { return }
-                                    try? await Task.sleep(for: .milliseconds(1_800))
-                                    if !Task.isCancelled { npubCopied = false }
-                                }
+                                .contentShape(Rectangle())
                             }
-                            Spacer()
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Open your profile")
+
                             Button {
                                 showQr = true
                             } label: {
                                 Text("QR")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(BitOSTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(BitOSTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             .buttonStyle(.plain)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(BitOSTheme.textTertiary)
                         }
                         .padding(.vertical, 2)
                     }
@@ -331,7 +349,7 @@ struct MoreView: View {
 }
 
 /// One-tap account switcher (legacy `AccountSwitcherSheet` parity).
-private struct AccountSwitcherSheet: View {
+struct AccountSwitcherSheet: View {
     let identity: IdentityStore
     let settings: SettingsStore
     let onSwitchTarget: (RegisteredAccountRow) -> Void
@@ -416,7 +434,7 @@ private struct AccountSwitcherSheet: View {
 /// create a fresh key. One primary action gated by the shared READY rule;
 /// creating stays the outlined alternative and cancel is a quiet escape —
 /// the legacy three-flat-buttons row gave all three equal weight.
-private struct AddAccountSheet: View {
+struct AddAccountSheet: View {
     let identity: IdentityStore
     @Binding var importText: String
     @Environment(\.dismiss) private var dismiss

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import space.bitos.app.identity.IdentityViewModel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
@@ -104,6 +105,10 @@ fun ProfileScreen(
     privacyPrefs: space.bitos.app.data.settings.PrivacyPrefsStore,
     /** APP-014: opens the zap wallet (local sent ledger + received). */
     onOpenZaps: () -> Unit = {},
+    /** APP-015: opens the Saved (bookmarks) overlay. */
+    onOpenSaved: () -> Unit = {},
+    /** APP-017: opens the More hub overlay. */
+    onOpenMore: () -> Unit = {},
     /** APP-018: opens the shared shell Settings overlay (single source of truth). */
     onOpenSettings: () -> Unit = {},
     /** Web ProfileBitzGrid parity: opens the author-scoped reels player
@@ -134,6 +139,9 @@ fun ProfileScreen(
 
     var showEdit by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
+    var showSwitcher by remember { mutableStateOf(false) }
+    var showAddAccount by remember { mutableStateOf(false) }
+    var importInput by remember { mutableStateOf("") }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFollowing by remember { mutableStateOf(false) }
     var showFollowersInfo by remember { mutableStateOf(false) }
@@ -313,7 +321,13 @@ fun ProfileScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClickLabel = "Switch account") { showSwitcher = true }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             profile?.bestDisplayName?.takeIf { it.isNotBlank() } ?: "Anonymous",
                             fontSize = 24.sp, fontWeight = FontWeight.W800, color = BitOSColors.textPrimary,
@@ -327,6 +341,13 @@ fun ProfileScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Switch account",
+                            tint = BitOSColors.textTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     profile?.name?.takeIf { it.isNotBlank() }?.let {
                         Text("@$it", fontSize = 14.sp, color = BitOSColors.primary)
@@ -461,6 +482,38 @@ fun ProfileScreen(
                     // Web stats-row parity: truthful sats figure from the
                     // merged ledger (tapping opens the zap wallet).
                     StatPill("Sats zapped", space.bitos.core.model.ZapFormat.sats(zapSummary.totalSats), onClick = onOpenZaps)
+                }
+            }
+
+            // ── Quick personal shortcuts (Saved · Zaps · More) ───────────
+            item(key = "shortcuts", contentType = "shortcuts") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ProfileShortcutChip(
+                        icon = AppIcons.Bookmark,
+                        label = "Saved",
+                        tint = BitOSColors.primary,
+                        onClick = onOpenSaved,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ProfileShortcutChip(
+                        icon = AppIcons.Zap,
+                        label = "Zaps",
+                        tint = BitOSColors.zap,
+                        onClick = onOpenZaps,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ProfileShortcutChip(
+                        icon = AppIcons.AppsGrid,
+                        label = "More",
+                        tint = BitOSColors.textSecondary,
+                        onClick = onOpenMore,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
@@ -740,6 +793,113 @@ fun ProfileScreen(
                 BrowseOnlyPanel(onAddIdentity = { showOnboarding = true })
             }
         }
+    }
+
+    if (showSwitcher) {
+        val registered by identityViewModel.registeredAccounts.collectAsStateWithLifecycle()
+        val activePubkey by identityViewModel.activeRegistryPubkey.collectAsStateWithLifecycle()
+        val feedProfiles by homeViewModel.feedProfiles.collectAsStateWithLifecycle()
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showSwitcher = false },
+            containerColor = BitOSColors.background,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text(
+                    "Switch account",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.W700,
+                    color = BitOSColors.textPrimary,
+                )
+                Spacer(Modifier.height(10.dp))
+                registered.forEach { acct ->
+                    val isActive = acct.pubkeyHex == activePubkey
+                    val acctProfile = feedProfiles[acct.pubkeyHex]
+                    val name = acctProfile?.bestDisplayName?.takeIf { it.isNotBlank() }
+                        ?: acct.displayName
+                        ?: (acct.npub.take(10) + "…")
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isActive) BitOSColors.primary.copy(alpha = 0.08f) else Color.Transparent)
+                            .clickable(enabled = !state.busy) {
+                                showSwitcher = false
+                                if (!isActive) identityViewModel.switchTo(acct.pubkeyHex)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        space.bitos.app.ui.components.PubkeyAvatar(
+                            pubkey = acct.pubkeyHex,
+                            size = 40,
+                            pictureUrl = acctProfile?.picture,
+                            label = name,
+                            hasLightning = !acctProfile?.lud16.isNullOrBlank(),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.W700,
+                                color = BitOSColors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                settingsStore.shortNpub(acct.npub),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = BitOSColors.textSecondary,
+                            )
+                        }
+                        if (isActive) {
+                            Icon(
+                                AppIcons.Check,
+                                contentDescription = "Active account",
+                                tint = BitOSColors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                androidx.compose.material3.HorizontalDivider(color = BitOSColors.border.copy(alpha = 0.4f))
+                TextButton(onClick = { showSwitcher = false; showAddAccount = true }) {
+                    Text("+ Add account", color = BitOSColors.primary, fontWeight = FontWeight.W600)
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    if (showAddAccount) {
+        space.bitos.app.ui.components.AddAccountSheet(
+            importInput = importInput,
+            onImportChange = {
+                importInput = it
+                identityViewModel.clearImportError()
+            },
+            error = state.importError,
+            onReview = { identityViewModel.importNsecPreview(importInput) },
+            onCreateKey = { identityViewModel.createKeyPreview() },
+            onDismiss = {
+                showAddAccount = false
+                importInput = ""
+            },
+        )
+    }
+
+    state.preview?.let { preview ->
+        space.bitos.app.ui.components.ConfirmIdentityDialog(
+            npub = preview.npub,
+            replacesExisting = preview.replacesExisting,
+            isNewKey = preview.isNewKey,
+            secretNsec = if (preview.isNewKey) identityViewModel.previewNsec() else null,
+            busy = state.busy,
+            onConfirm = { identityViewModel.confirmPreview(); showAddAccount = false },
+            onDismiss = { identityViewModel.cancelPreview(); showAddAccount = false },
+        )
     }
 
     if (showQr && state.account != null) {
@@ -1373,6 +1533,36 @@ private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector?, tex
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         }
         Text(text, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ProfileShortcutChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(BitOSColors.surfaceElevated)
+            .border(0.75.dp, BitOSColors.border.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.W600,
+            color = BitOSColors.textPrimary,
+            maxLines = 1,
+        )
     }
 }
 
