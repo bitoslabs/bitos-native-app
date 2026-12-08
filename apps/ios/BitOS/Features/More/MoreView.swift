@@ -17,11 +17,13 @@ struct MoreView: View {
     @Environment(RelayManagerStore.self) private var relays
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showSettingsHub = false
     @State private var showSettingsSection: String?
     @State private var showStatic: String?
     @State private var showSwitcher = false
     @State private var switchTarget: RegisteredAccountRow?
     @State private var showQr = false
+    @State private var npubCopied = false
     @State private var showAddAccount = false
     @State private var importText = ""
     @State private var connectionStates: [String: String] = [:]
@@ -50,12 +52,25 @@ struct MoreView: View {
                                     .font(.system(size: 16, weight: .bold))
                                 Button {
                                     UIPasteboard.general.string = account.npub
+                                    npubCopied = true
                                 } label: {
-                                    Text(settings.shortNpub(account.npub))
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(BitOSTheme.accent)
+                                    HStack(spacing: 4) {
+                                        Image(systemName: npubCopied ? "checkmark" : "doc.on.doc")
+                                            .font(.system(size: 10, weight: .semibold))
+                                        Text(npubCopied ? "Copied" : settings.shortNpub(account.npub))
+                                            .font(.system(size: 11, design: .monospaced))
+                                    }
+                                    .foregroundStyle(npubCopied ? BitOSTheme.success : BitOSTheme.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(BitOSTheme.surfaceElevated, in: Capsule())
                                 }
                                 .buttonStyle(.plain)
+                                .task(id: npubCopied) {
+                                    guard npubCopied else { return }
+                                    try? await Task.sleep(for: .milliseconds(1_800))
+                                    if !Task.isCancelled { npubCopied = false }
+                                }
                             }
                             Spacer()
                             Button {
@@ -132,7 +147,7 @@ struct MoreView: View {
                         showZaps = true
                     }
                     tile("Settings", caption: "Preferences & relays", symbol: AppIcons.settings) {
-                        showSettingsSection = "about"
+                        showSettingsHub = true
                     }
                 }
                 Section("Library") {
@@ -155,6 +170,9 @@ struct MoreView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .navigationDestination(isPresented: $showSettingsHub) {
+                SettingsView()
             }
             .navigationDestination(isPresented: Binding(
                 get: { showSettingsSection != nil },

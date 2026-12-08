@@ -521,7 +521,7 @@ fun BitOSApp(
                             relayManager = relayManager,
                             onOpenProfile = { clearOverlays(); destination = TopLevelDestination.YOU },
                             onOpenDiscover = { clearOverlays(); destination = TopLevelDestination.DISCOVER },
-                            onOpenSettings = { overlayStack.push(ShellOverlay.Settings("about")) },
+                            onOpenSettings = { overlayStack.push(ShellOverlay.Settings(null)) },
                             onOpenStaticAbout = { overlayStack.push(ShellOverlay.StaticPage("about")) },
                             onOpenStaticPrivacy = { overlayStack.push(ShellOverlay.StaticPage("privacy")) },
                             onOpenStaticTerms = { overlayStack.push(ShellOverlay.StaticPage("terms")) },

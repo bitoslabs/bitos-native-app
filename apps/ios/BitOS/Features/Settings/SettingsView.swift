@@ -16,6 +16,7 @@ private func installedAppVersion() -> String {
  * are later waves show honest pending rows, never fake controls.
  */
 struct SettingsView: View {
+    @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
     @State private var npubCopied = false
@@ -60,7 +61,7 @@ struct SettingsView: View {
                     .frame(height: 16)
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
-                Text("BitOS \(installedAppVersion()) · settings v\(settingsSchemaVersion)")
+                Text("BitOS \(installedAppVersion())")
                     .font(.system(size: 11))
                     .foregroundStyle(BitOSTheme.textTertiary)
                     .frame(maxWidth: .infinity)
@@ -85,13 +86,21 @@ struct SettingsView: View {
     private var accountHero: some View {
         Section {
             if let account = identity.account {
+                let profile = environment.feedStore.profiles[account.pubkeyHex]
                 NavigationLink(value: "account") {
                     HStack(spacing: BitOSTheme.Spacing.md) {
-                        PubkeyAvatarView(pubkey: account.pubkeyHex, size: 48)
+                        PubkeyAvatarView(
+                            pubkey: account.pubkeyHex,
+                            size: 50,
+                            picture: profile?.picture,
+                            label: profile?.bestDisplayName,
+                            hasLightning: !(profile?.lud16?.isEmpty ?? true)
+                        )
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Your account")
+                            Text(profile?.bestDisplayName.isEmpty == false ? profile!.bestDisplayName : "Your account")
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(BitOSTheme.textPrimary)
+                                .lineLimit(1)
                             Text(settings.shortNpub(account.npub))
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(BitOSTheme.textSecondary)

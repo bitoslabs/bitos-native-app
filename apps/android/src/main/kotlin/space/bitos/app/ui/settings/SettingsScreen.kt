@@ -109,7 +109,13 @@ fun SettingsScreen(
 ) {
     var openSection by remember { mutableStateOf<String?>(initialSection) }
 
-    BackHandler(enabled = openSection != null) { openSection = null }
+    BackHandler(enabled = openSection != null) {
+        if (initialSection != null && openSection == initialSection) {
+            onBack()
+        } else {
+            openSection = null
+        }
+    }
 
     if (openSection != null) {
         SettingsDetail(
@@ -124,121 +130,178 @@ fun SettingsScreen(
             homeViewModel = homeViewModel,
             privacyPrefs = privacyPrefs,
             profileLookup = profileLookup,
+            onBack = {
+                if (initialSection != null && openSection == initialSection) {
+                    onBack()
+                } else {
+                    openSection = null
+                }
+            },
         )
         return
     }
 
     val identity by identityViewModel.state.collectAsStateWithLifecycle()
+    val feedProfiles by homeViewModel.feedProfiles.collectAsStateWithLifecycle()
     val account = identity.account
+    val accountProfile = account?.let { feedProfiles[it.pubkeyHex] }
     var confirmSignOut by remember { mutableStateOf(false) }
     val appVersion = installedAppVersion(androidx.compose.ui.platform.LocalContext.current)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
+        // Sticky top bar
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.W700)
-            TextButton(onClick = onBack) { Text("Done", color = BitOSColors.primary, fontWeight = FontWeight.W600) }
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.W800,
+                color = BitOSColors.textPrimary,
+            )
+            TextButton(onClick = onBack) {
+                Text("Done", color = BitOSColors.primary, fontWeight = FontWeight.W700)
+            }
         }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
 
-        // ── Account hero ─────────────────────────────────────────────
-        SectionCard {
-            if (account != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { openSection = "account" }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PubkeyAvatar(pubkey = account.pubkeyHex, size = 48)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Your account",
-                            fontSize = 16.sp, fontWeight = FontWeight.W700, color = BitOSColors.textPrimary,
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // ── Account hero ─────────────────────────────────────────────
+            SectionCard {
+                if (account != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { openSection = "account" }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PubkeyAvatar(
+                            pubkey = account.pubkeyHex,
+                            size = 50,
+                            pictureUrl = accountProfile?.picture,
+                            label = accountProfile?.bestDisplayName,
+                            hasLightning = !accountProfile?.lud16.isNullOrBlank(),
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                accountProfile?.bestDisplayName?.takeIf { it.isNotBlank() } ?: "Your account",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.W700,
+                                color = BitOSColors.textPrimary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                store.shortNpub(account.npub),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = BitOSColors.textSecondary,
+                            )
+                        }
+                        Chevron()
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("No account", fontSize = 16.sp, fontWeight = FontWeight.W700, color = BitOSColors.textPrimary)
                         Text(
-                            store.shortNpub(account.npub),
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = BitOSColors.textSecondary,
+                            "Create or import a key from the You tab to start publishing.",
+                            fontSize = 13.sp,
+                            color = BitOSColors.textSecondary,
                         )
                     }
-                    Chevron()
-                }
-            } else {
-                Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("No account", fontSize = 16.sp, fontWeight = FontWeight.W700, color = BitOSColors.textPrimary)
-                    Text(
-                        "Create or import a key from the You tab to start publishing.",
-                        fontSize = 13.sp, color = BitOSColors.textSecondary,
-                    )
                 }
             }
-        }
 
-        SectionGroupLabel("Preferences")
-        SectionCard {
-            for (spec in sectionSpecs.filter { it.group == "PREFERENCES" }) {
-                SectionRow(spec) { openSection = spec.key }
+            SectionGroupLabel("Preferences")
+            SectionCard {
+                val prefs = sectionSpecs.filter { it.group == "PREFERENCES" }
+                prefs.forEachIndexed { index, spec ->
+                    SectionRow(spec) { openSection = spec.key }
+                    if (index < prefs.lastIndex) SectionRowDivider()
+                }
             }
-        }
 
-        SectionGroupLabel("Content")
-        SectionCard {
-            for (spec in sectionSpecs.filter { it.group == "CONTENT" }) {
-                SectionRow(spec) { openSection = spec.key }
+            SectionGroupLabel("Content")
+            SectionCard {
+                val content = sectionSpecs.filter { it.group == "CONTENT" }
+                content.forEachIndexed { index, spec ->
+                    SectionRow(spec) { openSection = spec.key }
+                    if (index < content.lastIndex) SectionRowDivider()
+                }
             }
-        }
 
-        SectionGroupLabel("Support")
-        SectionCard {
-            for (spec in sectionSpecs.filter { it.group == "SUPPORT" }) {
-                SectionRow(spec) { openSection = spec.key }
+            SectionGroupLabel("Support")
+            SectionCard {
+                val support = sectionSpecs.filter { it.group == "SUPPORT" }
+                support.forEachIndexed { index, spec ->
+                    SectionRow(spec) { openSection = spec.key }
+                    if (index < support.lastIndex) SectionRowDivider()
+                }
             }
-        }
 
-        if (account != null) {
-            TextButton(onClick = { confirmSignOut = true }) {
-                Text("Sign out", color = BitOSColors.error, fontWeight = FontWeight.W600)
+            if (account != null) {
+                Spacer(Modifier.height(14.dp))
+                SectionCard {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { confirmSignOut = true }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Sign out",
+                            color = BitOSColors.error,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.W700,
+                        )
+                    }
+                }
             }
-        }
-        if (confirmSignOut) {
-            space.bitos.app.ui.components.ConfirmDialog(
-                title = "Sign out of this account?",
-                body = "Your account stays sealed on this device — you can switch back to it anytime.",
-                confirmLabel = "Sign out",
-                destructive = true,
-                onConfirm = {
-                    identityViewModel.signOut()
-                    confirmSignOut = false
-                },
-                onDismiss = { confirmSignOut = false },
+            if (confirmSignOut) {
+                space.bitos.app.ui.components.ConfirmDialog(
+                    title = "Sign out of this account?",
+                    body = "Your account stays sealed on this device — you can switch back to it anytime.",
+                    confirmLabel = "Sign out",
+                    destructive = true,
+                    onConfirm = {
+                        identityViewModel.signOut()
+                        confirmSignOut = false
+                    },
+                    onDismiss = { confirmSignOut = false },
+                )
+            }
+
+            // Official wordmark (theme-aware) above the version line.
+            BrandWordmark(
+                height = 16.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 20.dp),
+            )
+            Text(
+                "BitOS $appVersion",
+                fontSize = 11.sp,
+                color = BitOSColors.textTertiary,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 20.dp),
             )
         }
-
-        // Official wordmark (theme-aware) above the version line.
-        BrandWordmark(
-            height = 16.dp,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(top = 16.dp),
-        )
-        Text(
-            "BitOS $appVersion · settings shared-contract parity",
-            fontSize = 11.sp, color = BitOSColors.textTertiary,
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 16.dp),
-        )
     }
 }
 
@@ -291,15 +354,24 @@ private fun SectionCard(content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun SectionRowDivider() {
+    androidx.compose.material3.HorizontalDivider(
+        thickness = 0.5.dp,
+        color = BitOSColors.divider.copy(alpha = 0.6f),
+        modifier = Modifier.padding(start = 62.dp, end = 12.dp),
+    )
+}
+
+@Composable
 private fun SectionRow(spec: SectionSpec, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HexIconTile(icon = spec.icon, tint = spec.tint, size = 38)
+        HexIconTile(icon = spec.icon, tint = spec.tint, size = 36)
         Spacer(Modifier.width(12.dp))
         Text(
             spec.label,
@@ -350,34 +422,65 @@ private fun SettingsDetail(
     homeViewModel: space.bitos.app.ui.feed.HomeViewModel,
     privacyPrefs: space.bitos.app.data.settings.PrivacyPrefsStore,
     profileLookup: space.bitos.app.data.feed.ProfileLookupStore,
+    onBack: () -> Unit,
 ) {
     val snapshot by store.snapshot.collectAsStateWithLifecycle()
+    val spec = remember(sectionKey) { sectionSpecs.firstOrNull { it.key == sectionKey } }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            detailTitle(sectionKey),
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.W700,
-        )
-        when (sectionKey) {
-            "notifications" -> NotificationsDetail(snapshot, store, notifications)
-            "appearance" -> AppearanceDetail(snapshot, store)
-            "algorithm" -> AlgorithmDetail(snapshot, store, algorithmStore)
-            "media" -> MediaDetail(snapshot, store)
-            "language" -> LanguageDetail(snapshot, store)
-            "account" -> AccountDetail(identityViewModel, store, feedRepository)
-            "about" -> AboutDetail(store)
-            "security" -> SecurityDetail(identityViewModel)
-            "lightning" -> LightningDetail(snapshot, store)
-            "privacy" -> PrivacyDetail(snapshot, store, homeViewModel, identityViewModel, notePublisher, relayManager, privacyPrefs)
-            "relays" -> RelaysDetail(feedRepository, relayManager, identityViewModel, notePublisher)
-            "help" -> HelpDetail(profileLookup)
-            else -> PendingDetail(sectionKey)
+    Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
+        // Sticky subpage navigation bar with explicit Back affordance.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.IconButton(onClick = onBack) {
+                Icon(
+                    AppIcons.Back,
+                    contentDescription = "Back",
+                    tint = BitOSColors.textPrimary,
+                )
+            }
+            if (spec != null) {
+                HexIconTile(icon = spec.icon, tint = spec.tint, size = 30)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                detailTitle(sectionKey),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.W700,
+                color = BitOSColors.textPrimary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (sectionKey) {
+                "notifications" -> NotificationsDetail(snapshot, store, notifications)
+                "appearance" -> AppearanceDetail(snapshot, store)
+                "algorithm" -> AlgorithmDetail(snapshot, store, algorithmStore)
+                "media" -> MediaDetail(snapshot, store)
+                "language" -> LanguageDetail(snapshot, store)
+                "account" -> AccountDetail(identityViewModel, store, feedRepository)
+                "about" -> AboutDetail(store)
+                "security" -> SecurityDetail(identityViewModel)
+                "lightning" -> LightningDetail(snapshot, store)
+                "privacy" -> PrivacyDetail(snapshot, store, homeViewModel, identityViewModel, notePublisher, relayManager, privacyPrefs)
+                "relays" -> RelaysDetail(feedRepository, relayManager, identityViewModel, notePublisher)
+                "help" -> HelpDetail(profileLookup)
+                else -> PendingDetail(sectionKey)
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -432,7 +535,7 @@ private fun AppearanceDetail(
 ) {
     DetailCard("Theme") {
         OptionRow(
-            title = "Theme",
+            title = "",
             options = listOf("light" to "Light", "dark" to "Dark", "system" to "System"),
             selected = snapshot.themeMode.wire,
         ) { store.setRaw(space.bitos.core.settings.SettingsContract.KEY_THEME_MODE, it) }
@@ -440,7 +543,7 @@ private fun AppearanceDetail(
     Footnote("Applies immediately — System follows your device's light/dark setting.")
     DetailCard("Text Size") {
         OptionRow(
-            title = "Text size",
+            title = "",
             options = listOf("small" to "Small", "default" to "Default", "large" to "Large", "extra_large" to "Extra Large"),
             selected = snapshot.fontSize.wire,
         ) { store.setRaw(space.bitos.core.settings.SettingsContract.KEY_FONT_SIZE, it) }
@@ -508,17 +611,10 @@ private fun AlgorithmDetail(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (s in space.bitos.core.feed.AlgorithmSurface.entries) {
-                    val selected = s == surface
-                    Text(
-                        s.name.lowercase().replaceFirstChar { it.uppercase() },
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
-                        color = if (selected) BitOSColors.primary else BitOSColors.textSecondary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(if (selected) BitOSColors.primaryContainer else BitOSColors.surfaceOverlay.copy(alpha = 0.5f))
-                            .clickable { surface = s }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    space.bitos.app.ui.designsystem.AppChip(
+                        text = s.name.lowercase().replaceFirstChar { it.uppercase() },
+                        active = s == surface,
+                        onClick = { surface = s },
                     )
                 }
             }
@@ -551,17 +647,10 @@ private fun AlgorithmDetail(
                         space.bitos.core.feed.AlgorithmPresetId.TRENDING to "Trending",
                         space.bitos.core.feed.AlgorithmPresetId.TRUSTED to "Trusted",
                     )) {
-                        val selected = id == preset
-                        Text(
-                            label,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
-                            color = if (selected) BitOSColors.primary else BitOSColors.textSecondary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(if (selected) BitOSColors.primaryContainer else BitOSColors.surfaceOverlay.copy(alpha = 0.5f))
-                                .clickable { algorithmStore.setPreset(surface, id) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        space.bitos.app.ui.designsystem.AppChip(
+                            text = label,
+                            active = id == preset,
+                            onClick = { algorithmStore.setPreset(surface, id) },
                         )
                     }
                     if (preset == space.bitos.core.feed.AlgorithmPresetId.CUSTOM) {
@@ -1565,9 +1654,12 @@ private fun LinkRow(label: String, url: String) {
 @Composable
 private fun DetailCard(title: String, content: @Composable () -> Unit) {
     Text(
-        title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.W700,
+        title.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.W700,
+        letterSpacing = 0.6.sp,
         color = BitOSColors.textTertiary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp),
     )
     SectionCard { content() }
 }
@@ -1575,16 +1667,31 @@ private fun DetailCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun PrefRow(label: String, value: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (enabled) Modifier.clickable { onChange(!value) } else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 15.sp, color = if (enabled) BitOSColors.textPrimary else BitOSColors.textTertiary)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.W500,
+            color = if (enabled) BitOSColors.textPrimary else BitOSColors.textTertiary,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
         Switch(
             checked = value,
             onCheckedChange = onChange,
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = BitOSColors.primary),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = BitOSColors.onPrimary,
+                checkedTrackColor = BitOSColors.primary,
+                uncheckedThumbColor = BitOSColors.textSecondary,
+                uncheckedTrackColor = BitOSColors.surfaceElevated,
+                uncheckedBorderColor = BitOSColors.border,
+            ),
         )
     }
 }
@@ -1596,28 +1703,24 @@ private fun OptionRow(
     selected: String,
     onPick: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(title, fontSize = 13.sp, color = BitOSColors.textSecondary)
-        Spacer(Modifier.height(6.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        if (title.isNotBlank()) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                color = BitOSColors.textSecondary,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for ((wire, label) in options) {
-                val isSelected = wire == selected
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.W700 else FontWeight.W500,
-                    color = if (isSelected) BitOSColors.primary else BitOSColors.textSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(
-                            if (isSelected) BitOSColors.primaryContainer
-                            else BitOSColors.surfaceOverlay.copy(alpha = 0.5f),
-                        )
-                        .clickable { onPick(wire) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                space.bitos.app.ui.designsystem.AppChip(
+                    text = label,
+                    active = wire == selected,
+                    onClick = { onPick(wire) },
                 )
             }
         }
@@ -1627,43 +1730,95 @@ private fun OptionRow(
 @Composable
 private fun ZapAmountRow(amount: Int, onChange: (Int) -> Unit) {
     val presets = listOf(1, 5, 21, 100, 500, 1000)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text("Default zap: $amount sats", fontSize = 15.sp, color = BitOSColors.textPrimary)
-        Spacer(Modifier.height(6.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Default zap",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.W500,
+                color = BitOSColors.textPrimary,
+            )
+            Text(
+                "$amount sats",
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.W700,
+                color = BitOSColors.primary,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (preset in presets) {
                 val isSelected = preset == amount
-                Text(
-                    "$preset ⚡",
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.W700 else FontWeight.W500,
-                    color = if (isSelected) BitOSColors.primary else BitOSColors.textSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(
-                            if (isSelected) BitOSColors.primaryContainer
-                            else BitOSColors.surfaceOverlay.copy(alpha = 0.5f),
-                        )
-                        .clickable { onChange(preset) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                space.bitos.app.ui.designsystem.AppChip(
+                    text = "$preset ⚡",
+                    active = isSelected,
+                    brand = !isSelected,
+                    onClick = { onChange(preset) },
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        // Fine stepper (legacy slider parity; shared rules hard-validate 1..100_000).
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
-                onClick = { onChange((amount - 1).coerceAtLeast(space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MIN)) },
-                enabled = amount > space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MIN,
-            ) { Text("−", fontSize = 16.sp, fontWeight = FontWeight.W700) }
-            Text("$amount sats", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = BitOSColors.textSecondary)
-            TextButton(
-                onClick = { onChange((amount + 1).coerceAtMost(space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MAX)) },
-                enabled = amount < space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MAX,
-            ) { Text("+", fontSize = 16.sp, fontWeight = FontWeight.W700) }
+        Spacer(Modifier.height(12.dp))
+        // Fine stepper (shared rules hard-validate 1..100_000).
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val canDec = amount > space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MIN
+            val canInc = amount < space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MAX
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(BitOSColors.surfaceElevated)
+                    .border(1.dp, BitOSColors.border, CircleShape)
+                    .clickable(enabled = canDec) {
+                        onChange((amount - 1).coerceAtLeast(space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MIN))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "−",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.W700,
+                    color = if (canDec) BitOSColors.textPrimary else BitOSColors.textTertiary,
+                )
+            }
+            Text(
+                "$amount sats",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = BitOSColors.textSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(BitOSColors.surfaceElevated)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(BitOSColors.surfaceElevated)
+                    .border(1.dp, BitOSColors.border, CircleShape)
+                    .clickable(enabled = canInc) {
+                        onChange((amount + 1).coerceAtMost(space.bitos.core.settings.SettingsContract.ZAP_AMOUNT_MAX))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "+",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.W700,
+                    color = if (canInc) BitOSColors.textPrimary else BitOSColors.textTertiary,
+                )
+            }
         }
     }
 }
@@ -1676,32 +1831,44 @@ private fun AccentPaletteRow(selectedHex: String, onPick: (String) -> Unit) {
         "#0EA5E9", "#06B6D4", "#14B8A6", "#10B981", "#84CC16",
         "#F59E0B", "#EF4444", "#E11D48", "#EC4899", "#D946EF",
     )
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        for (row in palette.chunked(5)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val rows = palette.chunked(5)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (row in rows) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 for (hex in row) {
                     val color = Color(hex.removePrefix("#").toLong(16).toInt() or 0xFF000000.toInt())
                     val isSelected = hex == selectedHex
                     Box(
                         Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(color)
                             .border(
-                                2.dp,
-                                if (isSelected) BitOSColors.textPrimary else Color.Transparent,
-                                CircleShape,
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) BitOSColors.textPrimary else Color.Black.copy(alpha = 0.15f),
+                                shape = CircleShape,
                             )
                             .clickable { onPick(hex) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (isSelected) {
-                            Text("✓", fontSize = 13.sp, fontWeight = FontWeight.W700, color = androidx.compose.ui.graphics.Color.White)
+                            Icon(
+                                AppIcons.Check,
+                                contentDescription = "Selected accent",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
         }
     }
 }
@@ -1709,12 +1876,12 @@ private fun AccentPaletteRow(selectedHex: String, onPick: (String) -> Unit) {
 @Composable
 private fun InfoLine(label: String, value: String) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 15.sp, color = BitOSColors.textPrimary)
-        Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = BitOSColors.textSecondary)
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.W500, color = BitOSColors.textPrimary)
+        Text(value, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = BitOSColors.textSecondary)
     }
 }
 
@@ -1722,7 +1889,8 @@ private fun InfoLine(label: String, value: String) {
 private fun Footnote(text: String) {
     Text(
         text,
-        fontSize = 12.sp, color = BitOSColors.textTertiary,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = BitOSColors.textTertiary,
+        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
     )
 }

@@ -153,6 +153,13 @@ fun ProfileScreen(
     var showFollowing by remember { mutableStateOf(false) }
     var showFollowersInfo by remember { mutableStateOf(false) }
     var npubCopied by remember { mutableStateOf(false) }
+    var shareLinkCopied by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(shareLinkCopied) {
+        if (shareLinkCopied) {
+            kotlinx.coroutines.delay(1_800)
+            shareLinkCopied = false
+        }
+    }
     val account = state.account
 
     if (account != null) {
@@ -235,32 +242,25 @@ fun ProfileScreen(
                                 .height(160.dp),
                         ) {
                             val bannerUrl = profile?.banner.orEmpty()
-                            val bannerBitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, bannerUrl) {
-                                if (bannerUrl.isNotEmpty()) {
-                                    value = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        runCatching { android.graphics.BitmapFactory.decodeStream(java.net.URL(bannerUrl).openStream()) }.getOrNull()
-                                    }
-                                }
-                            }
-                            if (bannerBitmap != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = bannerBitmap!!.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                DefaultCoverHexPattern()
-                            } else {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            // Web: linear-gradient(115deg, primary-400 → primary-700).
-                                            Brush.linearGradient(
-                                                listOf(Color(0xFFF9A84B), Color(0xFFD4790F)),
-                                            ),
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        // Web: linear-gradient(115deg, primary-400 → primary-700).
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFFF9A84B), Color(0xFFD4790F)),
                                         ),
-                                ) { DefaultCoverHexPattern() }
+                                    ),
+                            ) {
+                                if (bannerUrl.isNotEmpty()) {
+                                    coil.compose.AsyncImage(
+                                        model = bannerUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                DefaultCoverHexPattern()
                             }
                             // Web hero scrim: from-black/25 via-transparent to-black/35.
                             Box(
@@ -285,8 +285,12 @@ fun ProfileScreen(
                         ) {
                             Spacer(Modifier.weight(1f))
                             GlassPill(icon = AppIcons.Camera, label = "Edit cover", onClick = { showEdit = true })
-                            GlassIconButton(icon = AppIcons.Share, label = "Share profile") {
+                            GlassIconButton(
+                                icon = if (shareLinkCopied) AppIcons.Check else AppIcons.Share,
+                                label = if (shareLinkCopied) "Profile link copied" else "Share profile",
+                            ) {
                                 clipboard.setText(AnnotatedString("https://njump.me/" + account.npub))
+                                shareLinkCopied = true
                             }
                             GlassIconButton(icon = Icons.Outlined.Settings, label = "Settings") { showSettings = true }
                         }
@@ -447,11 +451,18 @@ fun ProfileScreen(
                 )
             }
 
-            // ── Stats row (evenly spaced) ─────────────────────────────────
+            // ── Stats row (grouped dashboard strip) ──────────────────────
             item(key = "stats", contentType = "stats") {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(BitOSColors.surface.copy(alpha = 0.6f))
+                        .border(1.dp, BitOSColors.border.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatPill("Posts", formatCount(tabNotes.size))
                     StatPill("Following", formatCount(followingCount), onClick = {

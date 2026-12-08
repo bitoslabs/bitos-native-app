@@ -33,7 +33,7 @@ sealed interface ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }
     data object More : ShellOverlay
-    data class Settings(val section: String) : ShellOverlay
+    data class Settings(val section: String? = null) : ShellOverlay
     data class AuthorBitz(val authorPubkey: String, val initialNoteId: String) : ShellOverlay
     data class AuthorProfile(val pubkey: String) : ShellOverlay
 }
