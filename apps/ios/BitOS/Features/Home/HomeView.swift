@@ -362,10 +362,10 @@ struct HomeView: View {
     }
 
     private var wordmark: some View {
-        Image("Wordmark")
+        Image("SplashLogo")
             .resizable()
             .scaledToFit()
-            .frame(height: 16)
+            .frame(height: 36)
             .accessibilityLabel("BitOS")
     }
 

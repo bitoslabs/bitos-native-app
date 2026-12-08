@@ -20,43 +20,46 @@ struct ConfirmIdentitySheet: View {
     @State private var savedAcknowledged = false
 
     var body: some View {
-        VStack(spacing: BitOSTheme.Spacing.base) {
-            Capsule()
-                .fill(BitOSTheme.surfaceOverlay)
-                .frame(width: 36, height: 4)
-                .padding(.top, BitOSTheme.Spacing.sm)
-            Text(title)
-                .font(.headline)
-            Text(bodyCopy)
-                .font(.footnote)
-                .foregroundStyle(BitOSTheme.textSecondary)
-                .multilineTextAlignment(.center)
-            npubBlock
-            if preview.isNewKey, let secretNsec {
-                BackupRevealBlock(
-                    secretNsec: secretNsec,
-                    revealed: $revealed
-                )
-                BackupAcknowledgementRow(
-                    title: "I saved my key somewhere safe and understand it can't be recovered.",
-                    checked: $savedAcknowledged
-                )            } else if !preview.isNewKey {
-                Text("Imported keys are already in your possession; no backup is needed here.")
-                    .font(.caption2)
-                    .foregroundStyle(BitOSTheme.textTertiary)
+        ScrollView {
+            VStack(spacing: BitOSTheme.Spacing.base) {
+                Capsule()
+                    .fill(BitOSTheme.surfaceOverlay)
+                    .frame(width: 36, height: 4)
+                    .padding(.top, BitOSTheme.Spacing.sm)
+                Text(title)
+                    .font(.headline)
+                Text(bodyCopy)
+                    .font(.footnote)
+                    .foregroundStyle(BitOSTheme.textSecondary)
                     .multilineTextAlignment(.center)
+                npubBlock
+                if preview.isNewKey, let secretNsec {
+                    BackupRevealBlock(
+                        secretNsec: secretNsec,
+                        revealed: $revealed
+                    )
+                    BackupAcknowledgementRow(
+                        title: "I saved my key somewhere safe and understand it can't be recovered.",
+                        checked: $savedAcknowledged
+                    )
+                } else if !preview.isNewKey {
+                    Text("Imported keys are already in your possession; no backup is needed here.")
+                        .font(.caption2)
+                        .foregroundStyle(BitOSTheme.textTertiary)
+                        .multilineTextAlignment(.center)
+                }
+                HStack(spacing: BitOSTheme.Spacing.base) {
+                    Button("Cancel", role: .cancel) { onCancel() }
+                        .buttonStyle(.bordered)
+                    Button(confirmLabel) { onConfirm() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(BitOSTheme.accent)
+                        .disabled(busy || (preview.isNewKey && !savedAcknowledged))
+                }
             }
-            HStack(spacing: BitOSTheme.Spacing.base) {
-                Button("Cancel", role: .cancel) { onCancel() }
-                    .buttonStyle(.bordered)
-                Button(confirmLabel) { onConfirm() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(BitOSTheme.accent)
-                    .disabled(busy || (preview.isNewKey && !savedAcknowledged))
-            }
-            Spacer()
+            .padding(BitOSTheme.Spacing.base)
         }
-        .padding(BitOSTheme.Spacing.base)
+        .scrollBounceBehavior(.basedOnSize)
         .background(BitOSTheme.background)
     }
 

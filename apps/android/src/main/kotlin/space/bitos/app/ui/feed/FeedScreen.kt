@@ -80,7 +80,7 @@ import space.bitos.app.player.VideoPlayerPool
 import space.bitos.app.ui.components.AppMenuDropdown
 import space.bitos.app.ui.components.AppMenuEntry
 import space.bitos.app.ui.components.AppMenuItem
-import space.bitos.app.ui.components.BrandWordmark
+import space.bitos.app.ui.components.BrandLogo
 import space.bitos.app.ui.components.FeedNoteCard
 import space.bitos.app.ui.components.MediaLightbox
 import space.bitos.app.ui.components.MediaRow
@@ -1538,9 +1538,8 @@ private fun FeedHeader(
                 .padding(start = BitOSSpacing.screen, end = BitOSSpacing.xs, top = BitOSSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Official wordmark, ~22dp like the web/Flutter app bar —
-            // theme-aware (black art on the light shell, white on dark).
-            BrandWordmark(height = 22.dp, contentDescription = "BitOS")
+            // Main BitOS bee mark — theme-aware (light/dark vector pair).
+            BrandLogo(height = 26.dp, contentDescription = "BitOS")
             Spacer(Modifier.weight(1f))
             // APP-004: content filter (spec §3.4: All/Original/Replies/Media/
             // Liked/Mine, single-select with checks).

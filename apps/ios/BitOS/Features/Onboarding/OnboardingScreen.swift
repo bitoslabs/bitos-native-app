@@ -224,6 +224,7 @@ struct OnboardingScreen: View {
                         },
                         secretNsec: store.previewSecretNsec,
                         busy: store.busy,
+                        error: store.saveError,
                         onConfirm: { store.confirmPreview() }
                     )
                 case .verify:
@@ -234,6 +235,7 @@ struct OnboardingScreen: View {
                         },
                         npub: store.preview?.npub,
                         busy: store.busy,
+                        error: store.saveError,
                         onConfirm: { store.confirmPreview() }
                     )
                 case .success:
@@ -521,6 +523,7 @@ private struct BackupStep: View {
     let onBack: () -> Void
     let secretNsec: String?
     let busy: Bool
+    let error: String?
     let onConfirm: () -> Void
     private let content = IdentityOnboardingMirror.shared
 
@@ -576,6 +579,9 @@ private struct BackupStep: View {
                 .padding(.vertical, 24)
             }
             VStack(spacing: 12) {
+                if let error {
+                    StateBannerView(tone: .warn, text: error)
+                }
                 AcknowledgementRow(
                     title: content.backupAckLabel,
                     checked: $savedAcknowledged
@@ -678,6 +684,7 @@ private struct VerifyStep: View {
     let onBack: () -> Void
     let npub: String?
     let busy: Bool
+    let error: String?
     let onConfirm: () -> Void
     private let content = IdentityOnboardingMirror.shared
 
@@ -694,11 +701,16 @@ private struct VerifyStep: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)
             }
-            PrimaryFlowButton(
-                title: content.verifyConfirmLabel,
-                enabled: !busy && npub != nil,
-                action: onConfirm
-            )
+            VStack(spacing: 12) {
+                if let error {
+                    StateBannerView(tone: .warn, text: error)
+                }
+                PrimaryFlowButton(
+                    title: content.verifyConfirmLabel,
+                    enabled: !busy && npub != nil,
+                    action: onConfirm
+                )
+            }
             .padding(20)
         }
     }

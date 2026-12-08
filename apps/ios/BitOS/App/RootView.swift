@@ -80,39 +80,64 @@ struct RootView: View {
         }
     }
 
-    /// Prototype tabdock center ＋ — an action slot, not a destination.
-    /// Center action slot: invisible (width-keeping); the visible button
-    /// is the ring-hex overlay. tabSelection still intercepts taps on the
-    /// slot itself and opens the Create sheet — it never selects.
+    /// Center Create action slot: renders inline inside the native tab bar
+    /// (no floating overlay protruding above the bar). `tabSelection`
+    /// intercepts taps on `.createSlot` to open the Create sheet without
+    /// changing the selected tab.
     private var createSlotItem: some View {
         Color.clear
             .tag(AppDestination.createSlot)
-            .tabItem { Label { Text("") } icon: { EmptyView() } }
+            .tabItem {
+                Label {
+                    Text("Create")
+                } icon: {
+                    Image(uiImage: Self.hexCreateTabIcon)
+                }
+            }
             .accessibilityLabel("Create")
     }
 
-    /// Center ＋ in the AVATAR hex idiom (RingHexAvatarView parity): an
-    /// accent hex ring around a surface inner hex, ＋ glyph in accent.
-    private var hexCreateButton: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showCreateSheet = true
-        } label: {
-            ZStack {
-                HexShape().fill(BitOSTheme.accent)
-                HexShape()
-                    .fill(BitOSTheme.surface)
-                    .padding(2)
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(BitOSTheme.accent)
+    /// Flat-top hexagon ＋ icon rendered once in brand orange (`.alwaysOriginal`)
+    /// so it sits inline with the other tab bar items on both standard and
+    /// iOS 26 pill tab bars without floating above the chrome.
+    private static let hexCreateTabIcon: UIImage = {
+        let size = CGSize(width: 26, height: 26)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let accent = UIColor(red: 0xF7 / 255.0, green: 0x93 / 255.0, blue: 0x1A / 255.0, alpha: 1.0)
+        let image = renderer.image { ctx in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let radius = min(rect.width, rect.height) / 2
+            let hexPath = UIBezierPath()
+            for i in 0..<6 {
+                let angle = CGFloat(i) * (.pi / 3)
+                let point = CGPoint(
+                    x: center.x + radius * cos(angle),
+                    y: center.y + radius * sin(angle)
+                )
+                if i == 0 { hexPath.move(to: point) } else { hexPath.addLine(to: point) }
             }
-            .frame(width: 46, height: 46)
-            .shadow(color: BitOSTheme.accent.opacity(0.25), radius: 8, y: 2)
+            hexPath.close()
+            hexPath.lineJoinStyle = .round
+            hexPath.lineWidth = 2.0
+            accent.withAlphaComponent(0.14).setFill()
+            hexPath.fill()
+            accent.setStroke()
+            hexPath.stroke()
+
+            let arm: CGFloat = 5.0
+            let plusPath = UIBezierPath()
+            plusPath.move(to: CGPoint(x: center.x - arm, y: center.y))
+            plusPath.addLine(to: CGPoint(x: center.x + arm, y: center.y))
+            plusPath.move(to: CGPoint(x: center.x, y: center.y - arm))
+            plusPath.addLine(to: CGPoint(x: center.x, y: center.y + arm))
+            plusPath.lineWidth = 2.2
+            plusPath.lineCapStyle = .round
+            accent.setStroke()
+            plusPath.stroke()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Create")
-    }
+        return image.withRenderingMode(.alwaysOriginal)
+    }()
 
     /// Activity hosts BOTH inbox chips (prototype parity): notifications
     /// and — since the tab merge — Chats (NIP-17 DMs).
@@ -162,12 +187,6 @@ struct RootView: View {
             }
             .tag(AppDestination.you)
             .tabItem { Label { Text("You") } icon: { AppIcons.image(for: AppIcons.userProfile) } }
-        }
-        .overlay(alignment: .bottom) {
-            // The visible center ＋ rides over the invisible slot, centered
-            // on the ~49pt bar (floats half above its top edge).
-            hexCreateButton
-                .padding(.bottom, 26)
         }
         .tint(BitOSTheme.accent)
         // R10: mark the selected destination as visited (first composition).
@@ -413,6 +432,7 @@ struct RootView: View {
                 // destination — open the Create sheet and keep the current
                 // tab selected.
                 if next == .createSlot {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     showCreateSheet = true
                     return
                 }

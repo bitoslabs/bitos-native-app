@@ -109,25 +109,24 @@ fun OnboardingScreen(
     var importInput by rememberSaveable { mutableStateOf("") }
     var comingSoonNotice by remember { mutableStateOf<String?>(null) }
 
-    // Confirmation closes the loop: once the preview is sealed into the
-    // keychain the success screen finishes the flow.
+    // Single deterministic transition effect: once the preview is sealed into
+    // the keystore (preview == null && account != null) advance to SUCCESS;
+    // otherwise if the preview is cleared without an account (cancel or
+    // process-death restore) return to the prior step. Also advances IMPORT
+    // to VERIFY when async key derivation lands.
     LaunchedEffect(state.preview, state.account) {
-        if (state.preview == null && state.account != null &&
-            (step == OnboardingStep.BACKUP || step == OnboardingStep.VERIFY)
-        ) {
-            step = OnboardingStep.SUCCESS
+        if (state.preview != null) {
+            if (step == OnboardingStep.IMPORT) step = OnboardingStep.VERIFY
+            return@LaunchedEffect
         }
-    }
-    // Safety: a backup/verify step without a pending preview has nothing to
-    // show (process-death restore) — fall back to the method picker. The
-    // reverse also advances the import flow: derivation runs off-main, so
-    // the verify step reacts when the preview lands.
-    LaunchedEffect(state.preview) {
-        if (state.preview == null) {
-            if (step == OnboardingStep.BACKUP) step = OnboardingStep.METHOD
-            if (step == OnboardingStep.VERIFY) step = OnboardingStep.IMPORT
-        } else if (step == OnboardingStep.IMPORT) {
-            step = OnboardingStep.VERIFY
+        when (step) {
+            OnboardingStep.BACKUP -> {
+                step = if (state.account != null) OnboardingStep.SUCCESS else OnboardingStep.METHOD
+            }
+            OnboardingStep.VERIFY -> {
+                step = if (state.account != null) OnboardingStep.SUCCESS else OnboardingStep.IMPORT
+            }
+            else -> Unit
         }
     }
     LaunchedEffect(comingSoonNotice) {

@@ -61,6 +61,7 @@ final class IdentityStore {
     private(set) var account: AccountIdentity?
     var preview: IdentityPreview?
     private(set) var importError: String?
+    private(set) var saveError: String?
     private(set) var busy = false
 
     /** Multi-account registry (APP-018a row 1) — public projections only. */
@@ -224,6 +225,7 @@ final class IdentityStore {
                 isNewKey: true
             )
             importError = nil
+            saveError = nil
             busy = false
         }
     }
@@ -252,6 +254,7 @@ final class IdentityStore {
                 isNewKey: false
             )
             importError = nil
+            saveError = nil
             busy = false
         }
     }
@@ -272,6 +275,7 @@ final class IdentityStore {
     func confirmPreview() {
         guard let preview else { return }
         busy = true
+        saveError = nil
         let identity = AccountIdentity(
            pubkeyHex: preview.pubkeyHex, npub: preview.npub, signerKind: .localKey
         )
@@ -286,14 +290,17 @@ final class IdentityStore {
            )
            persistRegistry()
            setActive(preview.pubkeyHex)
+           self.preview = nil
+        } else {
+           saveError = "Could not seal your key in Keychain. Please try again."
         }
-        self.preview = nil
         busy = false
     }
 
     func cancelPreview() {
         preview = nil
         importError = nil
+        saveError = nil
     }
 
 

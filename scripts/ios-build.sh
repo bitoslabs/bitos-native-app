@@ -49,7 +49,7 @@ xcodebuild -create-xcframework \
 if xcodebuild -project apps/ios/BitOS.xcodeproj -scheme BitOS -configuration Debug \
     -sdk iphonesimulator \
     -derivedDataPath "${TMPDIR:-/tmp}/bitos-derived-data" \
-    CODE_SIGNING_ALLOWED=NO build "$@"; then
+    CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build "$@"; then
     exit 0
 fi
 

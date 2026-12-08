@@ -485,10 +485,13 @@ private struct AddAccountSheet: View {
                 preview: preview,
                 secretNsec: preview.isNewKey ? identity.previewSecretNsec : nil,
                 busy: identity.busy,
-                onConfirm: { identity.confirmPreview(); dismiss() },
+                onConfirm: {
+                    identity.confirmPreview()
+                    if identity.preview == nil { dismiss() }
+                },
                 onCancel: { identity.cancelPreview(); dismiss() }
             )
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
         }
     }
 }

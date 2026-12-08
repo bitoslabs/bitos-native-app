@@ -188,9 +188,18 @@ class IdentityViewModel(
                 mutableState.value = mutableState.value.copy(busy = false)
                 return@launch
             }
-            withContext(Dispatchers.IO) {
-                store.storeSecret(preview.secretHex)
-                store.storeSecret(preview.secretHex, slotPubkey = identity.pubkeyHex)
+            val sealed = runCatching {
+                withContext(Dispatchers.IO) {
+                    store.storeSecret(preview.secretHex)
+                    store.storeSecret(preview.secretHex, slotPubkey = identity.pubkeyHex)
+                }
+            }.isSuccess
+            if (!sealed) {
+                mutableState.value = mutableState.value.copy(
+                    importError = "Could not seal your key in secure storage. Please try again.",
+                    busy = false,
+                )
+                return@launch
             }
             registry.register(
                 space.bitos.core.identity.RegisteredAccount(

@@ -192,7 +192,8 @@ def build_app(sim: Simulator) -> None:
             f"platform=iOS Simulator,id={sim.udid}",
             "-derivedDataPath",
             str(IOS_DERIVED_DATA),
-            "CODE_SIGNING_ALLOWED=NO",
+            "CODE_SIGN_IDENTITY=-",
+            "CODE_SIGNING_REQUIRED=NO",
             "build",
         ]
     )

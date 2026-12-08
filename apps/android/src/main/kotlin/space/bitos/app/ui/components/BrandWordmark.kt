@@ -39,3 +39,25 @@ fun BrandWordmark(
         contentScale = ContentScale.Fit,
     )
 }
+
+/**
+ * Main BitOS bee mark, theme-aware: `bitos_logo_light` on the light shell,
+ * `bitos_logo_dark` on the dark one (both non-qualified so in-app theme
+ * overrides work independently of system uiMode).
+ */
+@Composable
+fun BrandLogo(
+    height: Dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    val isDark = LocalBitOSIsDark.current
+    Image(
+        painter = painterResource(
+            if (isDark) R.drawable.bitos_logo_dark else R.drawable.bitos_logo_light
+        ),
+        contentDescription = contentDescription,
+        modifier = modifier.height(height),
+        contentScale = ContentScale.Fit,
+    )
+}
