@@ -18,6 +18,7 @@ struct BitOSApp: App {
             // APP-022).
             RootView(deepLinkUri: deepLinkUri, onDeepLinkConsumed: { deepLinkUri = nil })
                 .environment(environment)
+                .environment(environment.identityStore)
                 .environment(settings)
                 .environment(environment.relayManager)
                 .environment(environment.algorithmStore)
