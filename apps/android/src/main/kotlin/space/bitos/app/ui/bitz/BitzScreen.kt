@@ -212,7 +212,14 @@ fun BitzScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions by viewModel.localActions.collectAsStateWithLifecycle()
     val publishState by notePublisher.state.collectAsStateWithLifecycle()
-    val authorState by authorRepository.state.collectAsStateWithLifecycle()
+    val authorMode = authorPubkey != null
+    // Only collect authorRepository.state at the root when in author-scoped
+    // playback mode; sheet-only author lookups collect inside authorTarget.
+    val authorState by if (authorMode) {
+        authorRepository.state.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(space.bitos.app.data.feed.AuthorUiState()) }
+    }
     val zapState by viewModel.zapState.collectAsStateWithLifecycle()
     val identityState by identityViewModel.state.collectAsStateWithLifecycle()
     val settingsSnapshot by settingsStore.snapshot.collectAsStateWithLifecycle()
@@ -230,7 +237,6 @@ fun BitzScreen(
     // verified window. The tab rail is replaced by a back-to-profile bar
     // and the feed stays in loaded (chronological) order so the deep-linked
     // tile lands exactly where the user tapped in the profile grid.
-    val authorMode = authorPubkey != null
     if (authorMode) {
         // One REQ per author (open() resets the store; never re-issue on
         // list changes). The deep-link jump resolves once the window holds
@@ -296,6 +302,12 @@ fun BitzScreen(
     val playerBindings by pool.playerBindings.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
         onDispose { pool.releaseAll() }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        pool.pauseAll()
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+        pool.resumeVisible()
     }
     LaunchedEffect(settingsSnapshot.videoMuted) { pool.applyMuted(settingsSnapshot.videoMuted) }
 
@@ -822,9 +834,10 @@ fun BitzScreen(
     }
 
     authorTarget?.let { targetPubkey ->
+        val sheetAuthorState by authorRepository.state.collectAsStateWithLifecycle()
         space.bitos.app.ui.profile.AuthorProfileSheetHost(
             authorPubkey = targetPubkey,
-            state = authorState,
+            state = sheetAuthorState,
             feedState = state,
             homeViewModel = viewModel,
             identityViewModel = identityViewModel,
@@ -1268,13 +1281,13 @@ private fun BitzTile(
             )
         }
         if (covered) {
-            // Sensitive: blur + dim + eye-off label (Flutter parity); tap
-            // still opens For-you — the reveal gate lives in the player.
+            // Sensitive: opaque-ish scrim + eye-off icon (no per-frame GPU
+            // RenderEffect blur while scrolling the 3-column grid). Tap still
+            // opens For-you — the reveal gate lives in the player.
             Box(
                 Modifier
                     .fillMaxSize()
-                    .blur(14.dp)
-                    .background(Color.Black.copy(alpha = 0.35f)),
+                    .background(BitOSColors.surfaceElevated.copy(alpha = 0.94f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1525,13 +1538,14 @@ private fun BitzVideoPage(
         // first frame and makes video entry feel like a normal crossfade.
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
+                space.bitos.app.player.createTexturePlayerView(
+                    context = ctx,
+                    useController = false,
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                )
             },
-            update = { view -> view.player = player },
+            update = { view -> if (view.player !== player) view.player = player },
+            onRelease = { view -> view.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         AnimatedVisibility(

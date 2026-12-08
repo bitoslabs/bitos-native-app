@@ -21,9 +21,29 @@ struct RichTokenModel: Codable, Equatable {
     let x: String?
 }
 
+private final class RichTokenBox: NSObject {
+    let tokens: [RichTokenModel]
+    init(_ tokens: [RichTokenModel]) { self.tokens = tokens }
+}
+
+@MainActor
 enum RichTextDecoder {
+    private static let decoder = JSONDecoder()
+    private static let cache: NSCache<NSString, RichTokenBox> = {
+        let c = NSCache<NSString, RichTokenBox>()
+        c.countLimit = 512
+        return c
+    }()
+
     static func decode(_ json: String) -> [RichTokenModel] {
-        (try? JSONDecoder().decode([RichTokenModel].self, from: Data(json.utf8))) ?? []
+        guard json != "[]" && !json.isEmpty else { return [] }
+        let key = json as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit.tokens
+        }
+        let parsed = (try? decoder.decode([RichTokenModel].self, from: Data(json.utf8))) ?? []
+        cache.setObject(RichTokenBox(parsed), forKey: key)
+        return parsed
     }
 }
 
@@ -169,6 +189,41 @@ struct GifFramePlayer: UIViewRepresentable {
     func updateUIView(_ uiView: UIImageView, context: Context) {}
 }
 
+/// Bounded in-memory cache for decoded feed images and resolved aspect ratios
+/// so scrolling a LazyVStack never re-downloads, re-decodes, or shifts layout.
+@MainActor
+enum RemoteImageCache {
+    private static let images: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 128
+        c.totalCostLimit = 64 * 1_024 * 1_024
+        return c
+    }()
+
+    private static let aspectRatios: NSCache<NSString, NSNumber> = {
+        let c = NSCache<NSString, NSNumber>()
+        c.countLimit = 512
+        return c
+    }()
+
+    static func image(for url: String) -> UIImage? {
+        images.object(forKey: url as NSString)
+    }
+
+    static func store(_ image: UIImage, for url: String) {
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        images.setObject(image, forKey: url as NSString, cost: Int(pixels * 4))
+    }
+
+    static func aspectRatio(for url: String) -> CGFloat? {
+        aspectRatios.object(forKey: url as NSString).map { CGFloat($0.doubleValue) }
+    }
+
+    static func storeAspectRatio(_ ratio: CGFloat, for url: String) {
+        aspectRatios.setObject(NSNumber(value: Double(ratio)), forKey: url as NSString)
+    }
+}
+
 struct RemoteImageView: View {
     let url: String
     var contentMode: ContentMode = .fit
@@ -178,18 +233,22 @@ struct RemoteImageView: View {
     /// static, so the `image` path keeps rendering everything else.
     @State private var gifFrames: [UIImage] = []
     @State private var gifDuration: Double = 0
+    @State private var loadedUrl: String?
 
     var body: some View {
+        let isCurrent = loadedUrl == url
+        let displayedGifFrames = isCurrent ? gifFrames : []
+        let displayedImage = (isCurrent ? image : nil) ?? RemoteImageCache.image(for: url)
         GeometryReader { geo in
             Group {
-                if gifFrames.count > 1 {
+                if displayedGifFrames.count > 1 {
                     GifFramePlayer(
-                        frames: gifFrames,
+                        frames: displayedGifFrames,
                         duration: gifDuration,
                         contentMode: contentMode == .fill ? .scaleAspectFill : .scaleAspectFit
                     )
-                } else if let image {
-                    Image(uiImage: image)
+                } else if let displayedImage {
+                    Image(uiImage: displayedImage)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                 } else {
@@ -203,34 +262,68 @@ struct RemoteImageView: View {
             .clipped()
         }
         .task(id: url) {
+            if loadedUrl != url {
+                image = nil
+                gifFrames = []
+                gifDuration = 0
+                loadedUrl = nil
+            }
+            if let cached = RemoteImageCache.image(for: url) {
+                image = cached
+                gifFrames = []
+                gifDuration = 0
+                loadedUrl = url
+                if let cachedRatio = RemoteImageCache.aspectRatio(for: url) {
+                    onAspectRatio?(cachedRatio)
+                } else if cached.size.height > 0 {
+                    let ratio = cached.size.width / cached.size.height
+                    RemoteImageCache.storeAspectRatio(ratio, for: url)
+                    onAspectRatio?(ratio)
+                }
+                return
+            }
             guard image == nil, gifFrames.isEmpty, let target = URL(string: url) else { return }
             let decoded: (frames: [UIImage], duration: Double, staticImage: UIImage?) =
                 await Task.detached(priority: .utility) {
                     guard let (data, _) = try? await URLSession.shared.data(from: target) else { return ([], 0, nil) }
                     let gif = GifDecoder.decode(data)
                     if gif.frames.count > 1 { return (gif.frames, gif.duration, nil) }
-                    return ([], 0, UIImage(data: data)?.normalized())
+                    return ([], 0, Self.decodeThumbnail(data: data, maxPixelSize: 1600))
                 }.value
+            guard !Task.isCancelled else { return }
             gifFrames = decoded.frames
             gifDuration = decoded.duration
-            image = decoded.staticImage
+            if let staticImage = decoded.staticImage {
+                RemoteImageCache.store(staticImage, for: url)
+                image = staticImage
+            }
+            loadedUrl = url
             let loadedSize = decoded.staticImage?.size ?? decoded.frames.first?.size
             if let size = loadedSize, size.height > 0 {
-                onAspectRatio?(size.width / size.height)
+                let ratio = size.width / size.height
+                RemoteImageCache.storeAspectRatio(ratio, for: url)
+                onAspectRatio?(ratio)
             }
         }
     }
-}
 
-private extension UIImage {
-    /// Scale very large remote images down before display (memory bound).
-    func normalized(maxDimension: CGFloat = 2048) -> UIImage {
-        let largest = max(size.width, size.height)
-        guard largest > maxDimension else { return self }
-        let scale = maxDimension / largest
-        let newSize = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: newSize)
-        return renderer.image { _ in draw(in: CGRect(origin: .zero, size: newSize)) }
+    /// Single-pass ImageIO thumbnail decode off the main actor (avoids decoding
+    /// full 4K bitmaps into RAM before downscaling).
+    nonisolated private static func decodeThumbnail(data: Data, maxPixelSize: Int) -> UIImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
+            return UIImage(data: data)
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+            return UIImage(cgImage: cgImage)
+        }
+        return UIImage(data: data)
     }
 }
 
@@ -356,7 +449,16 @@ struct MediaGrid: View {
         let url: String
         let isVideo: Bool
         let onTap: () -> Void
-        @State private var aspectRatio: CGFloat = 4.0 / 3.0
+        @State private var aspectRatio: CGFloat
+
+        init(url: String, isVideo: Bool, onTap: @escaping () -> Void) {
+            self.url = url
+            self.isVideo = isVideo
+            self.onTap = onTap
+            let initial = RemoteImageCache.aspectRatio(for: url)
+                .map { min(max($0, 0.75), 1.91) } ?? (4.0 / 3.0)
+            self._aspectRatio = State(initialValue: initial)
+        }
 
         var body: some View {
             Button(action: onTap) {
@@ -372,7 +474,10 @@ struct MediaGrid: View {
                             }
                         } else {
                             RemoteImageView(url: url, contentMode: .fit) { natural in
-                                aspectRatio = min(max(natural, 0.75), 1.91)
+                                let clamped = min(max(natural, 0.75), 1.91)
+                                if abs(clamped - aspectRatio) > 0.01 {
+                                    aspectRatio = clamped
+                                }
                             }
                         }
                     }

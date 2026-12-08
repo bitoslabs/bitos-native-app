@@ -98,7 +98,14 @@ import space.bitos.core.feed.BitzTimelinePolicy
 import space.bitos.core.model.ProfileMetadata
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import space.bitos.core.feed.FeedNote
+
+private val EmptyStringSetFlow: StateFlow<Set<String>> =
+    kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet()).asStateFlow()
+private val EmptyStoriesUiStateFlow: StateFlow<space.bitos.app.data.stories.StoriesUiState> =
+    kotlinx.coroutines.flow.MutableStateFlow(space.bitos.app.data.stories.StoriesUiState()).asStateFlow()
 
 /**
  * APP-009 ref-open states plate (mockup app-10 "Loading / not found"):
@@ -145,10 +152,9 @@ fun FeedScreen(
     /** UX-010: opens the in-app full profile page for a pubkey. */
     onOpenAuthorProfile: (String) -> Unit = {},
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val headerState by viewModel.feedHeaderState.collectAsStateWithLifecycle()
     val feedContent by viewModel.feedContentState.collectAsStateWithLifecycle()
     val actions by viewModel.localActions.collectAsStateWithLifecycle()
-    val publishState by notePublisher.state.collectAsStateWithLifecycle()
     var showComposer by rememberSaveable { mutableStateOf(false) }
     var showCommentsFor by androidx.compose.runtime.remember { mutableStateOf<FeedNote?>(null) }
     var zapTarget by androidx.compose.runtime.remember { mutableStateOf<FeedNote?>(null) }
@@ -160,20 +166,14 @@ fun FeedScreen(
      *  (shared `ThreadOpen` classification + `ThreadOpenCopy` strings). */
     var refOpenState by androidx.compose.runtime.remember { mutableStateOf<RefOpenPlate?>(null) }
     var authorTarget by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
-    val authorState by authorRepository.state.collectAsStateWithLifecycle()
-    val zapState by viewModel.zapState.collectAsStateWithLifecycle()
     val identityState by identityViewModel.state.collectAsStateWithLifecycle()
     // Local ranking signals (web interaction-profile parity).
     val interactionProfile = viewModel.interaction
-    val demotedAuthorIds by (interactionProfile?.demotedAuthors
-        ?: kotlinx.coroutines.flow.MutableStateFlow(emptySet())).collectAsStateWithLifecycle()
-    val demotedTagSet by (interactionProfile?.demotedTags
-        ?: kotlinx.coroutines.flow.MutableStateFlow(emptySet())).collectAsStateWithLifecycle()
+    val demotedAuthorIds by (interactionProfile?.demotedAuthors ?: EmptyStringSetFlow).collectAsStateWithLifecycle()
+    val demotedTagSet by (interactionProfile?.demotedTags ?: EmptyStringSetFlow).collectAsStateWithLifecycle()
     val context = LocalContext.current
     // APP-006: stories bar + viewer.
-    val storiesState by (storiesRepository?.state
-        ?: kotlinx.coroutines.flow.MutableStateFlow(space.bitos.app.data.stories.StoriesUiState())
-    ).collectAsStateWithLifecycle()
+    val storiesState by (storiesRepository?.state ?: EmptyStoriesUiStateFlow).collectAsStateWithLifecycle()
     var storyViewerTarget by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf<space.bitos.core.model.StoryAuthor?>(null)
     }
@@ -183,15 +183,15 @@ fun FeedScreen(
     }
     // APP-006: dedicated story composer (kind-30315, web `StoryComposer` parity).
     var showStoryComposer by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(state.accountPubkey, state.following) {
-        storiesRepository?.setAccount(state.accountPubkey, state.following, context)
+    androidx.compose.runtime.LaunchedEffect(headerState.accountPubkey, headerState.following) {
+        storiesRepository?.setAccount(headerState.accountPubkey, headerState.following, context)
     }
     // APP-006: fetch kind-0 metadata for story authors missing from the
     // profile cache (web `profiles.ensure` parity — display names/pictures).
     androidx.compose.runtime.LaunchedEffect(storiesState.authors, storiesState.publicAuthors) {
         val missing = (storiesState.authors + storiesState.publicAuthors)
             .map { it.pubkey }
-            .filterNot { state.profiles.containsKey(it) }
+            .filterNot { feedContent.profiles.containsKey(it) }
             .distinct()
             .take(30)
         if (missing.isNotEmpty()) viewModel.requestStoryAuthorProfiles(missing)
@@ -201,15 +201,23 @@ fun FeedScreen(
     val settingsSnapshot by settingsStore.snapshot.collectAsStateWithLifecycle()
     val currentSettings = androidx.compose.runtime.rememberUpdatedState(settingsSnapshot)
     val feedHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val pool = androidx.compose.runtime.remember {
-        VideoPlayerPool(
-            context = context,
-            canAutoplay = { autoplayAllowed(context, currentSettings.value.mediaAutoPlay) },
-            rateProvider = { currentSettings.value.videoPlaybackRate.rate.toFloat() },
-            qualityProvider = { currentSettings.value.videoQuality },
-        )
+    val pool = androidx.compose.runtime.remember(videoOnly) {
+        if (videoOnly) {
+            VideoPlayerPool(
+                context = context,
+                canAutoplay = { autoplayAllowed(context, currentSettings.value.mediaAutoPlay) },
+                rateProvider = { currentSettings.value.videoPlaybackRate.rate.toFloat() },
+                qualityProvider = { currentSettings.value.videoQuality },
+            )
+        } else {
+            null
+        }
     }
-    val playerBindings by pool.playerBindings.collectAsStateWithLifecycle()
+    val playerBindings by if (pool != null) {
+        pool.playerBindings.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptyMap()) }
+    }
     // Shell split (user decision): Home tab = text notes; Bitz tab = reels.
     val feedNotes = remember(feedContent.notes, videoOnly) {
         if (videoOnly) feedContent.notes.filter { it.video != null } else feedContent.notes.filter { it.video == null }
@@ -217,17 +225,25 @@ fun FeedScreen(
     val pagerState = rememberPagerState(pageCount = { feedNotes.size })
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) {
-        onDispose { pool.releaseAll() }
+    if (pool != null) {
+        DisposableEffect(pool) {
+            onDispose { pool.releaseAll() }
+        }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+            pool.pauseAll()
+        }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+            pool.resumeVisible()
+        }
     }
     // Re-reconcile the pool only when the settled page's identity or its
     // immediate neighbors change — live arrivals appended to the tail do
     // not affect the three active slots.
-    val settledNoteId = feedNotes.getOrNull(pagerState.settledPage)?.id
-    val prevNoteId = feedNotes.getOrNull(pagerState.settledPage - 1)?.id
-    val nextNoteId = feedNotes.getOrNull(pagerState.settledPage + 1)?.id
-    LaunchedEffect(settledNoteId, prevNoteId, nextNoteId, settingsSnapshot.videoQuality) {
-        pool.update(pagerState.settledPage, feedNotes)
+    val settledNoteId = if (videoOnly) feedNotes.getOrNull(pagerState.settledPage)?.id else null
+    val prevNoteId = if (videoOnly) feedNotes.getOrNull(pagerState.settledPage - 1)?.id else null
+    val nextNoteId = if (videoOnly) feedNotes.getOrNull(pagerState.settledPage + 1)?.id else null
+    LaunchedEffect(pool, settledNoteId, prevNoteId, nextNoteId, settingsSnapshot.videoQuality) {
+        pool?.update(pagerState.settledPage, feedNotes)
     }
     // APP-004: arrivals are held while the user is scrolled into the ACTIVE
     // surface (list first row / pager page 0 = top); at top auto-reveals.
@@ -246,8 +262,8 @@ fun FeedScreen(
     }
     // APP-004 pagination: near the end of the active surface, fetch one
     // older page (the repository guards in-flight + exhausted requests).
-    LaunchedEffect(videoOnly, pagerState.settledPage, feedNotes.size, state.isLoadingOlder, state.noMoreOlder) {
-        if (videoOnly && feedNotes.isNotEmpty() && !state.noMoreOlder && !state.isLoadingOlder &&
+    LaunchedEffect(videoOnly, pagerState.settledPage, feedNotes.size, feedContent.isLoadingOlder, feedContent.noMoreOlder) {
+        if (videoOnly && feedNotes.isNotEmpty() && !feedContent.noMoreOlder && !feedContent.isLoadingOlder &&
             pagerState.settledPage >= feedNotes.size - BitzTimelinePolicy.PREFETCH_BUFFER_THRESHOLD
         ) {
             viewModel.loadOlder()
@@ -261,8 +277,8 @@ fun FeedScreen(
                 info.totalItemsCount - BitzTimelinePolicy.PREFETCH_BUFFER_THRESHOLD
         }
     }
-    LaunchedEffect(listNearEnd, state.isLoadingOlder, state.noMoreOlder) {
-        if (!videoOnly && listNearEnd && !state.noMoreOlder && !state.isLoadingOlder) viewModel.loadOlder()
+    LaunchedEffect(listNearEnd, feedContent.isLoadingOlder, feedContent.noMoreOlder) {
+        if (!videoOnly && listNearEnd && !feedContent.noMoreOlder && !feedContent.isLoadingOlder) viewModel.loadOlder()
     }
     // Re-tapping Home returns to the head; arrivals merge automatically once
     // that top position is reached, without a pending-count control.
@@ -286,7 +302,8 @@ fun FeedScreen(
     Box(modifier = Modifier.fillMaxSize().background(BitOSColors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
             FeedHeader(
-                state = state,
+                timeline = headerState.timeline,
+                filter = headerState.filter,
                 onTimeline = viewModel::selectTimeline,
                 onFilter = viewModel::selectFilter,
                 onOpenDiscover = onOpenDiscover,
@@ -304,13 +321,13 @@ fun FeedScreen(
                         GuestBanner(onGetStarted = onOpenProfile)
                     }
                     when {
-                        state.isLoading && feedNotes.isEmpty() -> FeedLoading()
-                        state.timeline == FeedTimeline.FOLLOWING && state.accountPubkey == null && feedNotes.isEmpty() -> FollowingPlaceholder()
-                        state.timeline == FeedTimeline.FOLLOWING && !state.followingResolved && feedNotes.isEmpty() -> FeedLoading()
+                        headerState.isLoading && feedNotes.isEmpty() -> FeedLoading()
+                        headerState.timeline == FeedTimeline.FOLLOWING && headerState.accountPubkey == null && feedNotes.isEmpty() -> FollowingPlaceholder()
+                        headerState.timeline == FeedTimeline.FOLLOWING && !headerState.followingResolved && feedNotes.isEmpty() -> FeedLoading()
                         feedNotes.isEmpty() -> FeedEmpty(
-                            relayHealth = state.relayHealth,
-                            filterActive = state.filter != FeedFilter.ALL &&
-                                (if (state.timeline == FeedTimeline.FOLLOWING) state.followingCount else state.forYouCount) > 0,
+                            relayHealth = headerState.relayHealth,
+                            filterActive = headerState.filter != FeedFilter.ALL &&
+                                (if (headerState.timeline == FeedTimeline.FOLLOWING) headerState.followingCount else headerState.forYouCount) > 0,
                             onRetry = viewModel::retryNow,
                             onShowAll = { viewModel.selectFilter(FeedFilter.ALL) },
                         )
@@ -320,10 +337,10 @@ fun FeedScreen(
                                 // Narrow slices, not the whole FeedUiState: a
                                 // tally/relay-health-only publish must not
                                 // recompose visible video pages (audit §4).
-                                profiles = state.profiles,
-                                following = state.following,
-                                bookmarkedIds = state.bookmarkedIds,
-                                actions = actions, pool = pool,
+                                profiles = feedContent.profiles,
+                                following = headerState.following,
+                                bookmarkedIds = feedContent.bookmarkedIds,
+                                actions = actions, pool = pool!!,
                                 player = playerBindings[feedNotes[page].id],
                                 onLike = viewModel::toggleLike, onBookmark = viewModel::toggleBookmark,
                                 onComment = { showCommentsFor = it }, onRepost = viewModel::repost,
@@ -334,7 +351,7 @@ fun FeedScreen(
                                 onReport = { reason -> viewModel.report(feedNotes[page], reason) },
                                 authorDemoted = feedNotes[page].pubkey in demotedAuthorIds,
                                 tagDemoted = feedNotes[page].hashtags.firstOrNull()?.let { it in demotedTagSet } == true,
-                                interactionAuthorName = state.profiles[feedNotes[page].pubkey]?.bestDisplayName,
+                                interactionAuthorName = feedContent.profiles[feedNotes[page].pubkey]?.bestDisplayName,
                                 onNotInterested = { viewModel.notInterested(feedNotes[page]) },
                                 onHideNote = { viewModel.hideNote(feedNotes[page]) },
                                 onToggleAuthorDemotion = { viewModel.toggleShowLessFrom(feedNotes[page].pubkey) },
@@ -354,7 +371,7 @@ fun FeedScreen(
                                     onOpenViewer = { storyViewerTarget = it },
                                     onCreateStory = { showStoryComposer = true },
                                     onOpenPublicStories = onOpenDiscover,
-                                    profileFor = { pubkey -> state.profiles[pubkey] },
+                                    profileFor = { pubkey -> feedContent.profiles[pubkey] },
                                     modifier = Modifier.padding(top = BitOSSpacing.base, bottom = BitOSSpacing.sm),
                                 )
                             },
@@ -387,56 +404,65 @@ fun FeedScreen(
                         )
                     }
                 }
-                // APP-006: story viewer full-screen overlay.
+                // APP-006: story viewer full-screen dialog so the shell's bottom
+                // NavigationBar never leaks underneath and system Back closes it.
         storyViewerTarget?.let { storyAuthor ->
             androidx.compose.runtime.LaunchedEffect(storyAuthor.pubkey) {
                 // Web parity: engagement loads with the viewer.
                 storiesRepository?.loadActivity(storyAuthor.slides)
             }
-            space.bitos.app.ui.stories.StoryViewer(
-                author = storyAuthor,
-                interactionFor = { slideId -> storiesState.interactions[slideId] },
-                profileFor = { pubkey -> state.profiles[pubkey] },
-                isMine = storyAuthor.pubkey == state.accountPubkey,
-                hasIdentity = state.accountPubkey != null,
-                onLike = viewModel::likeStorySlide,
-                onUnlike = viewModel::unlikeStorySlide,
-                onReply = viewModel::replyToStorySlide,
-                onDm = { text ->
-                    val repo = dmRepository
-                    if (repo != null) {
-                        scope.launch {
-                            // Web `privateMessageDraft` parity: reference the
-                            // story, then the typed message.
-                            val draft = buildString {
-                                append("Replying to your story:")
-                                storyAuthor.slides.firstOrNull()?.let { slide ->
-                                    if (slide.content.isNotBlank()) {
-                                        append("\n")
-                                        append(slide.content)
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { storyViewerTarget = null },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                space.bitos.app.ui.stories.StoryViewer(
+                    author = storyAuthor,
+                    interactionFor = { slideId -> storiesState.interactions[slideId] },
+                    profileFor = { pubkey -> feedContent.profiles[pubkey] },
+                    isMine = storyAuthor.pubkey == headerState.accountPubkey,
+                    hasIdentity = headerState.accountPubkey != null,
+                    onLike = viewModel::likeStorySlide,
+                    onUnlike = viewModel::unlikeStorySlide,
+                    onReply = viewModel::replyToStorySlide,
+                    onDm = { text ->
+                        val repo = dmRepository
+                        if (repo != null) {
+                            scope.launch {
+                                // Web `privateMessageDraft` parity: reference the
+                                // story, then the typed message.
+                                val draft = buildString {
+                                    append("Replying to your story:")
+                                    storyAuthor.slides.firstOrNull()?.let { slide ->
+                                        if (slide.content.isNotBlank()) {
+                                            append("\n")
+                                            append(slide.content)
+                                        }
+                                        slide.imageUrls.forEach { url -> append("\n").append(url) }
+                                        slide.videoUrl?.let { url -> append("\n").append(url) }
                                     }
-                                    slide.imageUrls.forEach { url -> append("\n").append(url) }
-                                    slide.videoUrl?.let { url -> append("\n").append(url) }
+                                    append("\n\n")
+                                    append(text)
                                 }
-                                append("\n\n")
-                                append(text)
+                                repo.sendMessage(storyAuthor.pubkey, draft)
                             }
-                            repo.sendMessage(storyAuthor.pubkey, draft)
                         }
-                    }
-                },
-                onZap = { slide ->
-                    viewModel.selectZapAmount(settingsSnapshot.defaultZapAmount.toLong())
-                    storyZapTarget = storyAuthor to slide.id
-                },
-                onDelete = { slide ->
-                    viewModel.deleteStorySlide(slide.id)
-                    storiesRepository?.removeSlide(slide.id)
-                    storyViewerTarget = null
-                },
-                onSeen = { slideId -> storiesRepository?.markSeen(slideId, context) },
-                onClose = { storyViewerTarget = null },
-            )
+                    },
+                    onZap = { slide ->
+                        viewModel.selectZapAmount(settingsSnapshot.defaultZapAmount.toLong())
+                        storyZapTarget = storyAuthor to slide.id
+                    },
+                    onDelete = { slide ->
+                        viewModel.deleteStorySlide(slide.id)
+                        storiesRepository?.removeSlide(slide.id)
+                        storyViewerTarget = null
+                    },
+                    onSeen = { slideId -> storiesRepository?.markSeen(slideId, context) },
+                    onClose = { storyViewerTarget = null },
+                )
+            }
         }
 
         // APP-006: story composer (kind-30315, web `StoryComposer` parity).
@@ -469,7 +495,8 @@ fun FeedScreen(
 
         // APP-006: story zap sheet (web NoteZapDialog parity over the slide id).
         storyZapTarget?.let { (zapAuthor, slideId) ->
-            val zapLud16 = state.profiles[zapAuthor.pubkey]?.lud16
+            val zapState by viewModel.zapState.collectAsStateWithLifecycle()
+            val zapLud16 = feedContent.profiles[zapAuthor.pubkey]?.lud16
             androidx.compose.material3.ModalBottomSheet(
                 onDismissRequest = { viewModel.dismissZap(); storyZapTarget = null },
             ) {
@@ -478,15 +505,15 @@ fun FeedScreen(
                     recipientPubkey = zapAuthor.pubkey,
                     lud16 = zapLud16,
                     state = zapState,
-                    profileName = state.profiles[zapAuthor.pubkey]?.bestDisplayName,
-                    hasIdentity = state.accountPubkey != null,
+                    profileName = feedContent.profiles[zapAuthor.pubkey]?.bestDisplayName,
+                    hasIdentity = headerState.accountPubkey != null,
                     onAmountSelected = viewModel::selectZapAmount,
                     onZap = { sats, comment, anonymous ->
                         viewModel.selectZapAmount(sats)
                         viewModel.zapStory(zapAuthor.pubkey, zapLud16, slideId, comment, anonymous)
                     },
                     onClose = { viewModel.dismissZap(); storyZapTarget = null },
-                    profilePictureUrl = state.profiles[zapAuthor.pubkey]?.picture,
+                    profilePictureUrl = feedContent.profiles[zapAuthor.pubkey]?.picture,
                 )
             }
         }
@@ -499,10 +526,12 @@ fun FeedScreen(
     }
 
     authorTarget?.let { authorPubkey ->
+        val authorState by authorRepository.state.collectAsStateWithLifecycle()
+        val sheetFeedState by viewModel.state.collectAsStateWithLifecycle()
         space.bitos.app.ui.profile.AuthorProfileSheetHost(
             authorPubkey = authorPubkey,
             state = authorState,
-            feedState = state,
+            feedState = sheetFeedState,
             homeViewModel = viewModel,
             identityViewModel = identityViewModel,
             notePublisher = notePublisher,
@@ -515,15 +544,17 @@ fun FeedScreen(
     }
 
     zapTarget?.let { target ->
+        val zapState by viewModel.zapState.collectAsStateWithLifecycle()
+        val sheetFeedState by viewModel.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { viewModel.dismissZap(); zapTarget = null }) {
             ZapContent(
                 note = target,
-                lud16 = state.profiles[target.pubkey]?.lud16,
+                lud16 = sheetFeedState.profiles[target.pubkey]?.lud16,
                 state = zapState,
-                profileName = state.profiles[target.pubkey]?.bestDisplayName,
+                profileName = sheetFeedState.profiles[target.pubkey]?.bestDisplayName,
                 hasIdentity = identityViewModel.state.value.account != null,
-                zapCount = state.zapCounts[target.id] ?: 0,
-                paidRequestIds = state.zapRequestIds[target.id] ?: emptySet(),
+                zapCount = sheetFeedState.zapCounts[target.id] ?: 0,
+                paidRequestIds = sheetFeedState.zapRequestIds[target.id] ?: emptySet(),
                 onPaid = { sats, memo -> viewModel.onZapPaid(target, sats, memo) },
                 onAmountSelected = viewModel::selectZapAmount,
                 onZap = { sats, comment, anonymous ->
@@ -531,16 +562,18 @@ fun FeedScreen(
                     viewModel.zap(target, comment, anonymous)
                 },
                 onClose = { viewModel.dismissZap(); zapTarget = null },
-                profilePictureUrl = state.profiles[target.pubkey]?.picture,
+                profilePictureUrl = sheetFeedState.profiles[target.pubkey]?.picture,
             )
         }
     }
 
     showCommentsFor?.let { target ->
+        val sheetFeedState by viewModel.state.collectAsStateWithLifecycle()
+        val publishState by notePublisher.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showCommentsFor = null }) {
             CommentContent(
                 note = target,
-                feedState = state,
+                feedState = sheetFeedState,
                 identityViewModel = identityViewModel,
                 publisherState = publishState,
                 actions = actions,
@@ -707,11 +740,12 @@ fun FeedScreen(
     }
 
     if (showComposer) {
+        val publishState by notePublisher.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showComposer = false }) {
             ComposerContent(
                 identityViewModel = identityViewModel,
                 publisherState = publishState,
-                profiles = state.profiles,
+                profiles = feedContent.profiles,
                 onPublish = { text, pow ->
                     if (pow != null) {
                         notePublisher.publishPowWith(
@@ -835,13 +869,14 @@ private fun VideoNotePage(
         // letterbox/pillarbox space instead of cropping the original video.
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { context ->
-                PlayerView(context).apply {
-                    useController = false
-                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
+                space.bitos.app.player.createTexturePlayerView(
+                    context = context,
+                    useController = false,
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                )
             },
-            update = { view -> view.player = player },
+            update = { view -> if (view.player !== player) view.player = player },
+            onRelease = { view -> view.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         // Tap layer: pause/play the settled slot only.
@@ -1487,7 +1522,8 @@ private fun NotesList(
  */
 @Composable
 private fun FeedHeader(
-    state: FeedUiState,
+    timeline: FeedTimeline,
+    filter: FeedFilter,
     onTimeline: (FeedTimeline) -> Unit,
     onFilter: (FeedFilter) -> Unit,
     onOpenDiscover: () -> Unit,
@@ -1510,7 +1546,7 @@ private fun FeedHeader(
             // Liked/Mine, single-select with checks).
             Box {
                 IconButton(onClick = { filterExpanded = true }) {
-                    Icon(AppIcons.Filter, contentDescription = "Filter notes", tint = if (state.filter != FeedFilter.ALL) BitOSColors.primary else BitOSColors.textSecondary)
+                    Icon(AppIcons.Filter, contentDescription = "Filter notes", tint = if (filter != FeedFilter.ALL) BitOSColors.primary else BitOSColors.textSecondary)
                 }
                 AppMenuDropdown(
                     expanded = filterExpanded,
@@ -1520,7 +1556,7 @@ private fun FeedHeader(
                             AppMenuItem(
                                 id = option.name,
                                 label = option.label,
-                                checked = option == state.filter,
+                                checked = option == filter,
                             ),
                         )
                     },
@@ -1553,9 +1589,9 @@ private fun FeedHeader(
                 .padding(horizontal = BitOSSpacing.screen),
             verticalAlignment = Alignment.Bottom,
         ) {
-            TimelineTab("For You", AppIcons.Sparkles, state.timeline == FeedTimeline.FOR_YOU) { onTimeline(FeedTimeline.FOR_YOU) }
+            TimelineTab("For You", AppIcons.Sparkles, timeline == FeedTimeline.FOR_YOU) { onTimeline(FeedTimeline.FOR_YOU) }
             Spacer(Modifier.width(BitOSSpacing.lg))
-            TimelineTab("Following", AppIcons.People, state.timeline == FeedTimeline.FOLLOWING) { onTimeline(FeedTimeline.FOLLOWING) }
+            TimelineTab("Following", AppIcons.People, timeline == FeedTimeline.FOLLOWING) { onTimeline(FeedTimeline.FOLLOWING) }
             Spacer(Modifier.weight(1f))
         }
     }

@@ -74,6 +74,9 @@ class VideoPlayerPool(
     private val mediaSources = HashMap<String, MediaSources>()
 
     private var failoverSlot: String? = null
+    private var lastVisibleId: String? = null
+    private var pausedByLifecycle: Boolean = false
+    private var lastAutoplayAllowed: Boolean = true
 
     /**
      * AUTO quality follows the laid-out display height (dp), matching iOS
@@ -145,8 +148,10 @@ class VideoPlayerPool(
         // Exactly the visible video plays — gated by the autoplay policy.
         val rate = rateProvider()
         val visibleId = notes[visibleIndex].id
+        lastVisibleId = visibleId
+        lastAutoplayAllowed = autoplayAllowed
         players.forEach { (id, player) ->
-            player.playWhenReady = id == visibleId && autoplayAllowed
+            player.playWhenReady = !pausedByLifecycle && id == visibleId && autoplayAllowed
             if (player.playbackParameters.speed != rate) {
                 player.setPlaybackSpeed(rate)
             }
@@ -221,12 +226,30 @@ class VideoPlayerPool(
     fun durationMs(noteId: String): Long =
         players[noteId]?.duration?.takeIf { it > 0 } ?: 0L
 
+    /** Pause all slots when the hosting lifecycle stops/backgrounds. */
+    fun pauseAll() {
+        pausedByLifecycle = true
+        players.values.forEach { it.playWhenReady = false }
+    }
+
+    /** Resume the visible slot when the hosting lifecycle returns to foreground. */
+    fun resumeVisible() {
+        if (!pausedByLifecycle) return
+        pausedByLifecycle = false
+        val visibleId = lastVisibleId ?: return
+        if (lastAutoplayAllowed) {
+            players[visibleId]?.playWhenReady = true
+        }
+    }
+
     fun releaseAll() {
         players.values.forEach(ExoPlayer::release)
         players.clear()
         mutablePlayers.value = emptyMap()
         mediaSources.clear()
         failoverSlot = null
+        lastVisibleId = null
+        pausedByLifecycle = false
     }
 }
 

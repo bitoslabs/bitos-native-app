@@ -28,9 +28,13 @@ import space.bitos.app.data.relay.relayHttpClient
 class BitOsApplication : Application(), ImageLoaderFactory {
 
     /**
-     * Coil's default loader has no animated-GIF support; the shared image
-     * pipeline (feed media, story tiles/viewer) registers the platform GIF
-     * decoder so `.gif` attachments animate everywhere.
+     * Tuned shared Coil loader:
+     * - Platform GIF decoder so `.gif` attachments animate inline.
+     * - Explicit MemoryCache (25% heap) and DiskCache (150 MB) for smooth
+     *   recycling across Home feed, Bitz grid, and profiles.
+     * - `allowRgb565(true)` cuts opaque bitmap memory in half.
+     * - `crossfade(false)` avoids alpha-blend overdraw and flicker on
+     *   recycled LazyColumn avatars and media tiles during fast flings.
      */
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
@@ -38,7 +42,19 @@ class BitOsApplication : Application(), ImageLoaderFactory {
                 if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory())
                 else add(GifDecoder.Factory())
             }
-            .crossfade(true)
+            .memoryCache {
+                coil.memory.MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(java.io.File(cacheDir, "image_cache"))
+                    .maxSizeBytes(150L * 1024 * 1024)
+                    .build()
+            }
+            .allowRgb565(true)
+            .crossfade(false)
             .build()
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

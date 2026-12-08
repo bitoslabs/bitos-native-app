@@ -71,6 +71,58 @@ import space.bitos.core.nostr.RichToken
  * truth on both platforms).
  */
 
+/**
+ * Bounded LRU cache for NIP-27 tokenization so fast scrolling / LazyColumn
+ * item recycling never re-runs the tokenizer on the main thread.
+ */
+object Nip27TokenCache {
+    private const val MAX_ENTRIES = 512
+    private val cache = object : LinkedHashMap<String, List<RichToken>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<RichToken>>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun tokenize(noteId: String, content: String): List<RichToken> {
+        val key = "$noteId:${content.length}:${content.hashCode()}"
+        cache[key]?.let { return it }
+        val tokens = space.bitos.core.nostr.Nip27.tokenize(content)
+        cache[key] = tokens
+        return tokens
+    }
+
+    @Synchronized
+    internal fun clear() {
+        cache.clear()
+    }
+}
+
+/**
+ * Bounded LRU cache of resolved single-image aspect ratios so scrolled-off
+ * cards keep their exact height when recycled instead of flashing 4:3 and
+ * jumping the LazyColumn scroll position.
+ */
+internal object MediaAspectRatioCache {
+    private const val MAX_ENTRIES = 512
+    private val cache = object : LinkedHashMap<String, Float>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(url: String): Float? = cache[url]
+
+    @Synchronized
+    fun put(url: String, ratio: Float) {
+        cache[url] = ratio
+    }
+
+    @Synchronized
+    fun clear() {
+        cache.clear()
+    }
+}
+
 /** NIP-27 rich body: entities, links and hashtags tappable. */
 @Composable
 fun RichText(
@@ -94,67 +146,89 @@ fun RichText(
     onOpenExternalLink: ((String) -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val linkStyles = TextLinkStyles(
-        style = SpanStyle(color = BitOSColors.primary, fontWeight = FontWeight.W500),
-    )
-    val annotated = buildAnnotatedString {
-        for (token in tokens) {
-            when (token) {
-                is RichToken.Text -> append(token.value)
-                is RichToken.Link -> {
-                    // Bare media links render as tiles below — the raw URL
-                    // disappears from the body (web parity).
-                    if (token.url in hiddenMediaUrls) continue
-                    withLink(
-                        androidx.compose.ui.text.LinkAnnotation.Url(token.url, linkStyles) {
-                            val handler = onOpenExternalLink
-                            if (handler != null) {
-                                handler(token.url)
-                            } else {
-                                // External links open the system browser.
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(token.url),
-                                        ),
-                                    )
-                                }
-                            }
-                        },
-                    ) { append(token.label ?: token.url) }
-                }
-                is RichToken.Hashtag -> withLink(
-                    androidx.compose.ui.text.LinkAnnotation.Clickable(
-                        tag = "hashtag:${token.tag}",
-                        styles = linkStyles,
-                        linkInteractionListener = { onOpenHashtag?.invoke(token.tag) },
-                    ),
-                ) { append("#${token.tag}") }
-                is RichToken.Nostr -> {
-                    // Web parity: profile mentions resolve to @display-name
-                    // once metadata lands; note refs stay shortened ids.
-                    val display = if (token.entity == RichToken.Entity.PROFILE) {
-                        token.hex?.let { hex ->
-                            resolveMentionName?.invoke(hex)?.let { "@$it" }
-                        } ?: if (token.raw.length > 14) token.raw.take(10) + "…" else token.raw
-                    } else {
-                        if (token.raw.length > 14) token.raw.take(10) + "…" else token.raw
-                    }
-                    withLink(
-                        androidx.compose.ui.text.LinkAnnotation.Clickable(
-                            tag = "nostr:${token.raw}",
-                            styles = linkStyles,
-                            linkInteractionListener = {
-                                if (token.entity == RichToken.Entity.PROFILE) {
-                                    token.hex?.let { hex -> onOpenProfile?.invoke(hex) }
+    val linkColor = BitOSColors.primary
+    val linkStyles = remember(linkColor) {
+        TextLinkStyles(
+            style = SpanStyle(color = linkColor, fontWeight = FontWeight.W500),
+        )
+    }
+    val currentOnExternalLink = androidx.compose.runtime.rememberUpdatedState(onOpenExternalLink)
+    val currentOnHashtag = androidx.compose.runtime.rememberUpdatedState(onOpenHashtag)
+    val currentOnProfile = androidx.compose.runtime.rememberUpdatedState(onOpenProfile)
+    val currentOnNoteRef = androidx.compose.runtime.rememberUpdatedState(onOpenNoteRef)
+    // Resolve mention names once into a compact list key so buildAnnotatedString
+    // only reruns when a referenced profile actually arrives or changes.
+    val resolvedMentions = if (resolveMentionName == null) {
+        emptyList()
+    } else {
+        tokens.mapNotNull { token ->
+            if (token is RichToken.Nostr && token.entity == RichToken.Entity.PROFILE) {
+                token.hex?.let(resolveMentionName)
+            } else {
+                null
+            }
+        }
+    }
+    val annotated = remember(tokens, hiddenMediaUrls, resolvedMentions, linkStyles) {
+        buildAnnotatedString {
+            for (token in tokens) {
+                when (token) {
+                    is RichToken.Text -> append(token.value)
+                    is RichToken.Link -> {
+                        // Bare media links render as tiles below — the raw URL
+                        // disappears from the body (web parity).
+                        if (token.url in hiddenMediaUrls) continue
+                        withLink(
+                            androidx.compose.ui.text.LinkAnnotation.Url(token.url, linkStyles) {
+                                val handler = currentOnExternalLink.value
+                                if (handler != null) {
+                                    handler(token.url)
                                 } else {
-                                    // note1/nevent1/naddr1 → thread (web parity).
-                                    onOpenNoteRef?.invoke(token.raw)
+                                    // External links open the system browser.
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(token.url),
+                                            ),
+                                        )
+                                    }
                                 }
                             },
+                        ) { append(token.label ?: token.url) }
+                    }
+                    is RichToken.Hashtag -> withLink(
+                        androidx.compose.ui.text.LinkAnnotation.Clickable(
+                            tag = "hashtag:${token.tag}",
+                            styles = linkStyles,
+                            linkInteractionListener = { currentOnHashtag.value?.invoke(token.tag) },
                         ),
-                    ) { append(display) }
+                    ) { append("#${token.tag}") }
+                    is RichToken.Nostr -> {
+                        // Web parity: profile mentions resolve to @display-name
+                        // once metadata lands; note refs stay shortened ids.
+                        val display = if (token.entity == RichToken.Entity.PROFILE) {
+                            token.hex?.let { hex ->
+                                resolveMentionName?.invoke(hex)?.let { "@$it" }
+                            } ?: if (token.raw.length > 14) token.raw.take(10) + "…" else token.raw
+                        } else {
+                            if (token.raw.length > 14) token.raw.take(10) + "…" else token.raw
+                        }
+                        withLink(
+                            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                                tag = "nostr:${token.raw}",
+                                styles = linkStyles,
+                                linkInteractionListener = {
+                                    if (token.entity == RichToken.Entity.PROFILE) {
+                                        token.hex?.let { hex -> currentOnProfile.value?.invoke(hex) }
+                                    } else {
+                                        // note1/nevent1/naddr1 → thread (web parity).
+                                        currentOnNoteRef.value?.invoke(token.raw)
+                                    }
+                                },
+                            ),
+                        ) { append(display) }
+                    }
                 }
             }
         }
@@ -165,7 +239,11 @@ fun RichText(
         modifier = modifier,
         maxLines = maxLines,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        onTextLayout = { result -> onOverflow?.invoke(result.hasVisualOverflow) },
+        onTextLayout = { result ->
+            if (onOverflow != null && maxLines != Int.MAX_VALUE) {
+                onOverflow(result.hasVisualOverflow)
+            }
+        },
     )
 }
 
@@ -233,18 +311,16 @@ private fun SingleMediaTile(url: String, onClick: () -> Unit) {
         )
         return
     }
-    // Default to 4:3 until Coil decodes intrinsic dimensions, then clamp to [0.75, 1.91]
-    // so portrait art/memes stay readable without taking over the whole viewport.
-    var aspectRatio by remember(url) { mutableStateOf(4f / 3f) }
+    // Reuse cached aspect ratio so recycled rows keep their exact height;
+    // default to 4:3 only on first decode, then clamp to [0.75, 1.91].
+    var aspectRatio by remember(url) {
+        mutableStateOf(MediaAspectRatioCache.get(url) ?: (4f / 3f))
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
-            .background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(BitOSColors.surface, BitOSColors.surfaceElevated),
-                ),
-            )
+            .background(BitOSColors.surfaceElevated)
             .clickable(onClickLabel = "Open media", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -255,8 +331,11 @@ private fun SingleMediaTile(url: String, onClick: () -> Unit) {
             onSuccess = { state ->
                 val d = state.result.drawable
                 if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                    val natural = d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
-                    aspectRatio = natural.coerceIn(0.75f, 1.91f)
+                    val natural = (d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()).coerceIn(0.75f, 1.91f)
+                    MediaAspectRatioCache.put(url, natural)
+                    if (kotlin.math.abs(natural - aspectRatio) > 0.01f) {
+                        aspectRatio = natural
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -400,12 +479,13 @@ fun FullscreenVideoPlayer(url: String, onDismiss: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
-                androidx.media3.ui.PlayerView(ctx).apply {
-                    useController = true
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
+                space.bitos.app.player.createTexturePlayerView(
+                    context = ctx,
+                    useController = true,
+                )
             },
-            update = { it.player = player },
+            update = { if (it.player !== player) it.player = player },
+            onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {

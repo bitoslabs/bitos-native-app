@@ -42,6 +42,9 @@ final class PlayerPool {
 
     /// Last persisted playback rate from settings (restore target for boosts).
     private var currentRate: Float = 1
+    private var lastVisibleId: String?
+    private var lastAutoplayAllowed: Bool = true
+    private var pausedByLifecycle: Bool = false
 
     /// APP-018 `bitos_video_quality` wire (UX U9): "auto" | "high" | "low".
     /// A change releases the bounded slots so the next reconciliation
@@ -115,10 +118,12 @@ final class PlayerPool {
         // Exactly the visible video plays — gated by the autoplay policy,
         // with the persisted playback rate as the default (looping keeps it).
         let autoplay = autoplayAllowed
+        lastVisibleId = visibleId
+        lastAutoplayAllowed = autoplay
         for (id, slot) in slots {
             slot.player.defaultRate = rate
             slot.player.isMuted = muted
-            if id == visibleId {
+            if id == visibleId && !pausedByLifecycle {
                 if autoplay {
                     if slot.player.timeControlStatus == .paused { slot.player.play() }
                     slot.player.rate = rate == 0 ? 1 : rate
@@ -275,6 +280,21 @@ final class PlayerPool {
         return Int64(seconds * 1_000)
     }
 
+    /// Pause all slots when the scene leaves the foreground.
+    func pauseAll() {
+        pausedByLifecycle = true
+        slots.values.forEach { $0.player.pause() }
+    }
+
+    /// Resume the visible slot when the scene returns to active.
+    func resumeVisible() {
+        guard pausedByLifecycle else { return }
+        pausedByLifecycle = false
+        guard lastAutoplayAllowed, let visibleId = lastVisibleId, let slot = slots[visibleId] else { return }
+        if slot.player.timeControlStatus == .paused { slot.player.play() }
+        slot.player.rate = currentRate == 0 ? 1 : currentRate
+    }
+
     func releaseAll() {
         let hadBindings = !slots.isEmpty
         slots.values.forEach { $0.player.pause() }
@@ -285,6 +305,8 @@ final class PlayerPool {
         failureObservers.values.forEach(NotificationCenter.default.removeObserver)
         failureObservers.removeAll()
         rateBoostNoteId = nil
+        lastVisibleId = nil
+        pausedByLifecycle = false
     }
 
     var slotCount: Int { slots.count }

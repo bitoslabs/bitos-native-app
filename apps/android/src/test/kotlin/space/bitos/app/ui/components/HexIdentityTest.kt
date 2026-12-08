@@ -60,4 +60,13 @@ class HexIdentityTest {
             HexIdentity.identityColors("0000zz"),
         )
     }
+
+    @Test
+    fun hexShapeReturnsStableSingleton() {
+        // Modifier.clip(HexShape()) relies on reference/structural equality
+        // across recompositions so Compose skips re-allocating clip nodes.
+        val first = HexShape()
+        val second = HexShape()
+        kotlin.test.assertSame(first, second)
+    }
 }

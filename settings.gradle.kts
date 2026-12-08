@@ -20,4 +20,5 @@ dependencyResolutionManagement {
 rootProject.name = "bitos-native"
 
 include(":apps:android")
+include(":apps:android-benchmark")
 include(":shared:business-core")

@@ -13,6 +13,13 @@ import UIKit
 struct AuthorProfilePage: View {
     let authorPubkey: String
     let onClose: () -> Void
+    private let npub: String?
+
+    init(authorPubkey: String, onClose: @escaping () -> Void) {
+        self.authorPubkey = authorPubkey
+        self.onClose = onClose
+        self.npub = BusinessCoreBridge().npubEncode(pubkeyHex: authorPubkey) as String?
+    }
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
@@ -41,7 +48,6 @@ struct AuthorProfilePage: View {
 
     private var isFollowing: Bool { environment.feedStore.following.contains(authorPubkey) }
     private var hasLightning: Bool { !(profile?.lud16 ?? "").isEmpty }
-    private var npub: String? { BusinessCoreBridge().npubEncode(pubkeyHex: authorPubkey) as String? }
 
     private var tabNotes: [FeedNote] { notes.filter { $0.replyTo == nil } }
     private var tabReplies: [FeedNote] { notes.filter { $0.replyTo != nil } }
@@ -102,6 +108,12 @@ struct AuthorProfilePage: View {
             store.open(authorPubkey: authorPubkey)
         }
         .onDisappear { store?.close() }
+        .task(id: npubCopied) {
+            guard npubCopied else { return }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            npubCopied = false
+        }
         .sheet(isPresented: $showZap) {
             ZapSheet(
                 authorPubkey: authorPubkey,
@@ -252,13 +264,9 @@ struct AuthorProfilePage: View {
 
     private var bannerCover: some View {
         ZStack {
-            if let banner = profile?.banner, !banner.isEmpty, let url = URL(string: banner) {
-                AsyncImage(url: url) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    defaultCover
-                }
-                .overlay(DefaultCoverHexPattern())
+            if let banner = profile?.banner, !banner.isEmpty, URL(string: banner) != nil {
+                RemoteImageView(url: banner, contentMode: .fill)
+                    .overlay(DefaultCoverHexPattern())
             } else {
                 defaultCover
             }
@@ -314,10 +322,6 @@ struct AuthorProfilePage: View {
                     UIPasteboard.general.string = npub
                     UISelectionFeedbackGenerator().selectionChanged()
                     npubCopied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.8))
-                        npubCopied = false
-                    }
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -581,7 +585,7 @@ struct AuthorProfilePage: View {
             .padding(.vertical, BitOSTheme.Spacing.xxl)
         } else {
             LazyVStack(spacing: BitOSTheme.Spacing.sm) {
-                ForEach(Array(sentToAuthor.prefix(50).enumerated()), id: \.offset) { index, record in
+                ForEach(Array(sentToAuthor.prefix(50)), id: \.id) { record in
                     ZapLedgerRowView(
                         row: .init(
                             id: "sent-\(record.id)",

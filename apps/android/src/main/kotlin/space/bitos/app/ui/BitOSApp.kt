@@ -161,9 +161,20 @@ fun BitOSApp(
         // Preserve each tab's saveable UI state (notably Home list and Bitz
         // pager positions) while still disposing hidden media players.
         val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        // APP-017: the More hub opens from the feed apps-grid action.
-        var showMore by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        var hubSettingsSection by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        // Typed LIFO overlay back stack replacing the former 12-boolean chain:
+        // guarantees deterministic Back navigation and zero stacked-flag leaks.
+        val overlayStack = remember { ShellOverlayStack() }
+        fun popOverlay() {
+            if (overlayStack.pop() is ShellOverlay.AuthorProfile) {
+                authorRepository.close()
+            }
+        }
+        fun clearOverlays() {
+            if (overlayStack.containsAuthorProfile()) {
+                authorRepository.close()
+            }
+            overlayStack.clear()
+        }
         // APP-003/APP-004: re-tap on the active Home/Bitz tab scrolls the
         // feed to top; a re-tap while already at top refreshes it.
         var feedRetapTick by remember { mutableStateOf(0) }
@@ -171,52 +182,20 @@ fun BitOSApp(
         // (settingsSnapshot is collected above the theme).
         val sensitiveShowByDefault =
             settingsSnapshot.sensitiveMedia == space.bitos.core.settings.SensitiveMediaSetting.SHOW
-        // APP-008: the composer is a full page (legacy CreateView parity).
-        var showCreateNote by remember { mutableStateOf(false) }
         // APP-006: the Create sheet's New story row (prototype `story-compose`).
         var showStoryComposer by remember { mutableStateOf(false) }
         // Prototype `openCreateSheet`: the center ＋ picker (New note /
         // New Bitz) — replaces the removed Home FAB.
         var showCreateSheet by remember { mutableStateOf(false) }
-        // APP-007 remix: the composer opens seeded with attribution tags.
-        var composerSeedTags by remember { mutableStateOf<List<List<String>>>(emptyList()) }
         fun openSeededComposer(tags: List<List<String>>) {
-            composerSeedTags = tags
-            showCreateNote = true
-        }
-        // M4b remix: the meme editor opens with the source bitz attached
-        // (media + decoded layout + lineage — web studio parity).
-        var memeRemixSeed by remember {
-            mutableStateOf<space.bitos.app.ui.create.meme.MemeRemixSeed?>(null)
+            overlayStack.push(ShellOverlay.CreateNote(tags))
         }
         fun openRemixEditor(seed: space.bitos.app.ui.create.meme.MemeRemixSeed) {
-            memeRemixSeed = seed
+            overlayStack.push(ShellOverlay.MemeRemix(seed))
         }
-        // "Use this sound" (Wave C): a bitz's audio becomes a studio
-        // soundtrack — same full-screen editor handoff as a remix.
-        var memeSoundSeed by remember {
-            mutableStateOf<space.bitos.app.ui.create.meme.MemeSoundSeed?>(null)
-        }
-        // APP-014: zap wallet overlay.
-        var showZaps by remember { mutableStateOf(false) }
-        // APP-020: static pages overlay (about/privacy/terms).
-        var showStatic by remember { mutableStateOf<String?>(null) }
-        // APP-015: the Saved (bookmarks) page opens from the More hub.
-        var showBookmarks by remember { mutableStateOf(false) }
-        // "Use this sound" Wave D: the trending-sounds rail (APP-021
-        // bootstrap) over the live feed window.
-        var showTrendingSounds by remember { mutableStateOf(false) }
-        // T4 capture entry: the Create hub (record Bitz / import media).
-        var showCreateHub by remember { mutableStateOf(false) }
         // T16 deep links: author sheet target + lightning invoice viewer.
         var deepLinkAuthor by remember { mutableStateOf<String?>(null) }
         var deepLinkInvoice by remember { mutableStateOf<String?>(null) }
-        // UX-010: in-app full profile page target. Every "View full
-        // profile" affordance routes here — never an external link.
-        var authorPageTarget by remember { mutableStateOf<String?>(null) }
-        // Web `/bitz?author=<npub>#bitz=<id>` parity: profile Bitz-grid
-        // tiles open the shared reels player scoped to that author.
-        var authorBitzTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
         // APP-011: chat-header ⚡ chip target (author zap pipeline).
         var chatZapTarget by remember { mutableStateOf<String?>(null) }
         // Shared-card callbacks hosted here: external-link confirm and
@@ -293,11 +272,9 @@ fun BitOSApp(
             containerColor = BitOSColors.background,
             snackbarHost = { space.bitos.app.ui.components.SignerWaitBanner(identityViewModel) },
             bottomBar = {
-                // APP-008: the composer is a full page (legacy CreateView
-                // parity) — the tab bar never renders under it. The Create
-                // hub (camera · meme studio · mass production) is equally
-                // immersive, so the bar hides there too.
-                if (!showCreateNote && !showCreateHub) {
+                // APP-008: the composer, Create hub, and full-screen meme
+                // editors are immersive — the tab bar never renders under them.
+                if (!overlayStack.hidesBottomBar) {
                 // Prototype tabdock parity: the combined unread badge covers
                 // BOTH inbox surfaces — notifications + chats now that Chats
                 // lives inside Activity.
@@ -337,9 +314,12 @@ fun BitOSApp(
                             else -> null
                         }
                         NavigationBarItem(
-                            selected = destination == item,
+                            selected = overlayStack.isEmpty && destination == item,
                             onClick = {
-                                if (destination == item &&
+                                if (!overlayStack.isEmpty) {
+                                    clearOverlays()
+                                    destination = item
+                                } else if (destination == item &&
                                     (item == TopLevelDestination.HOME || item == TopLevelDestination.BITZ)
                                 ) {
                                     feedRetapTick++
@@ -418,239 +398,286 @@ fun BitOSApp(
                 modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
                 contentAlignment = Alignment.TopStart,
             ) {
-                // APP-014 zap wallet: full screen over the shell.
-                if (showStatic != null) {
-                    space.bitos.app.ui.static.StaticPagesScreen(
-                        initialPage = showStatic!!,
-                        onClose = { showStatic = null },
-                    )
-                } else if (showZaps) {
-                    space.bitos.app.ui.zap.ZapsScreen(
-                        identityViewModel = identityViewModel,
-                        homeViewModel = homeViewModel,
-                        notifications = notifications,
-                        sentZaps = sentZapsStore,
-                        onClose = { showZaps = false },
-                    )
-                } else if (showCreateNote) {
-                    space.bitos.app.ui.create.CreateNoteScreen(
-                        identityViewModel = identityViewModel,
-                        notePublisher = notePublisher,
-                        homeViewModel = homeViewModel,
-                        draftStore = composerDraftStore,
-                        baseTags = composerSeedTags,
-                        onClose = { showCreateNote = false; composerSeedTags = emptyList() },
-                    )
-                } else if (showTrendingSounds) {
-                    // "Use this sound" Wave D: the ranked rail over the live
-                    // feed window; "Use in Studio" re-attaches by URL through
-                    // the Wave C editor path (hash-verified, no re-upload).
-                    val trendingContent by homeViewModel.feedContentState.collectAsStateWithLifecycle()
-                    space.bitos.app.ui.more.TrendingSoundsScreen(
-                        notes = trendingContent.notes,
-                        onClose = { showTrendingSounds = false },
-                        onUseSound = { row ->
-                            showTrendingSounds = false
-                            memeSoundSeed = space.bitos.app.ui.create.meme.MemeSoundSeed(
-                                eventId = row.sourceEventId ?: "",
-                                authorPubkey = "",
-                                label = "Trending",
-                                mediaUrl = row.url,
-                                isAudioOnly = true,
-                                sha256 = row.sha256,
+                // Single BackHandler for the entire overlay back stack.
+                androidx.activity.compose.BackHandler(enabled = !overlayStack.isEmpty) {
+                    popOverlay()
+                }
+                when (val overlay = overlayStack.current) {
+                    is ShellOverlay.StaticPage -> {
+                        androidx.compose.runtime.key(overlay) {
+                            space.bitos.app.ui.static.StaticPagesScreen(
+                                initialPage = overlay.page,
+                                onClose = { popOverlay() },
                             )
-                        },
-                    )
-                } else if (showBookmarks) {
-                    space.bitos.app.ui.bookmarks.BookmarksScreen(
-                        viewModel = homeViewModel,
-                        identityViewModel = identityViewModel,
-                        notePublisher = notePublisher,
-                        onClose = { showBookmarks = false },
-                    )
-                } else if (showCreateHub) {
-                    // T4: the capture pipeline (record → trim → publish and
-                    // library import) is reachable from the Bitz header and
-                    // the Home app-bar camera icon. MEM-003/MEM-005: the
-                    // hub's sound/remix source pickers route through the
-                    // shell's trending surface, seeded composer and the
-                    // shared cycle pre-flight.
-                    val identityForHub by identityViewModel.state.collectAsStateWithLifecycle()
-                    space.bitos.app.ui.create.CreateScreen(
-                        mediaPublishViewModel = mediaPublishViewModel,
-                        accountPubkey = identityForHub.account?.pubkeyHex,
-                        remixLineageCycles = homeViewModel::remixLineageCycles,
-                        onOpenTrendingSounds = { showCreateHub = false; showTrendingSounds = true },
-                        onOpenRemixComposer = { openSeededComposer(it) },
-                        onClose = { showCreateHub = false },
-                    )
-                } else if (memeRemixSeed != null) {
-                    // M4b: a bitz remix opens the meme EDITOR full-screen
-                    // with the source media + layout + lineage attached.
-                    val remixContext = androidx.compose.ui.platform.LocalContext.current
-                    val remixSlotStore = remember {
-                        space.bitos.app.ui.create.meme.MemeProjectStore(
-                            java.io.File(remixContext.filesDir, "studio"),
+                        }
+                    }
+                    ShellOverlay.Zaps -> {
+                        space.bitos.app.ui.zap.ZapsScreen(
+                            identityViewModel = identityViewModel,
+                            homeViewModel = homeViewModel,
+                            notifications = notifications,
+                            sentZaps = sentZapsStore,
+                            onClose = { popOverlay() },
                         )
                     }
-                    space.bitos.app.ui.create.meme.MemeEditorScreen(
-                        onClose = { memeRemixSeed = null },
-                        mediaPublishViewModel = mediaPublishViewModel,
-                        store = remixSlotStore,
-                        remixSeed = memeRemixSeed,
-                    )
-                } else if (memeSoundSeed != null) {
-                    // "Use this sound" (Wave C): the bitz's AUDIO seeds the
-                    // editor as a soundtrack (provenance attached, no clip —
-                    // the creator adds their own).
-                    val soundContext = androidx.compose.ui.platform.LocalContext.current
-                    val soundSlotStore = remember {
-                        space.bitos.app.ui.create.meme.MemeProjectStore(
-                            java.io.File(soundContext.filesDir, "studio"),
+                    is ShellOverlay.CreateNote -> {
+                        androidx.compose.runtime.key(overlay) {
+                            space.bitos.app.ui.create.CreateNoteScreen(
+                                identityViewModel = identityViewModel,
+                                notePublisher = notePublisher,
+                                homeViewModel = homeViewModel,
+                                draftStore = composerDraftStore,
+                                baseTags = overlay.seedTags,
+                                onClose = { popOverlay() },
+                            )
+                        }
+                    }
+                    ShellOverlay.TrendingSounds -> {
+                        // "Use this sound" Wave D: the ranked rail over the live
+                        // feed window; "Use in Studio" re-attaches by URL through
+                        // the Wave C editor path (hash-verified, no re-upload).
+                        val trendingContent by homeViewModel.feedContentState.collectAsStateWithLifecycle()
+                        space.bitos.app.ui.more.TrendingSoundsScreen(
+                            notes = trendingContent.notes,
+                            onClose = { popOverlay() },
+                            onUseSound = { row ->
+                                overlayStack.replaceTop(
+                                    ShellOverlay.MemeSound(
+                                        space.bitos.app.ui.create.meme.MemeSoundSeed(
+                                            eventId = row.sourceEventId ?: "",
+                                            authorPubkey = "",
+                                            label = "Trending",
+                                            mediaUrl = row.url,
+                                            isAudioOnly = true,
+                                            sha256 = row.sha256,
+                                        ),
+                                    ),
+                                )
+                            },
                         )
                     }
-                    space.bitos.app.ui.create.meme.MemeEditorScreen(
-                        onClose = { memeSoundSeed = null },
-                        mediaPublishViewModel = mediaPublishViewModel,
-                        store = soundSlotStore,
-                        soundSeed = memeSoundSeed,
-                    )
-                } else if (showMore) {
-                    space.bitos.app.ui.more.MoreScreen(
-                        identityViewModel = identityViewModel,
-                        homeViewModel = homeViewModel,
-                        settingsStore = settingsStore,
-                        relayManager = relayManager,
-                        onOpenProfile = { showMore = false; destination = TopLevelDestination.YOU },
-                        onOpenDiscover = { showMore = false; destination = TopLevelDestination.DISCOVER },
-                        onOpenSettings = { showMore = false; hubSettingsSection = "about" },
-                        onOpenStaticAbout = { showStatic = "about" },
-                        onOpenStaticPrivacy = { showStatic = "privacy" },
-                        onOpenStaticTerms = { showStatic = "terms" },
-                        onOpenLightning = { showMore = false; hubSettingsSection = "lightning" },
-                        onOpenSaved = { showMore = false; showBookmarks = true },
-                        onOpenSounds = { showMore = false; showTrendingSounds = true },
-                        onOpenZaps = { showMore = false; showZaps = true },
-                        onClose = { showMore = false },
-                    )
-                } else if (hubSettingsSection != null) {
-                    space.bitos.app.ui.settings.SettingsScreen(
-                        identityViewModel,
-                        store = settingsStore,
-                        feedRepository = feedRepository,
-                        relayManager = relayManager,
-                        notePublisher = notePublisher,
-                        notifications = notifications,
-                        algorithmStore = algorithmStore,
-                        homeViewModel = homeViewModel,
-                        privacyPrefs = privacyPrefs,
-                        profileLookup = profileLookup,
-                        initialSection = hubSettingsSection,
-                        onBack = { hubSettingsSection = null; showMore = true },
-                    )
-                } else if (authorBitzTarget != null) {
-                    // Web `/bitz?author=<npub>#bitz=<id>` parity: the shared
-                    // reels player scoped to one author — the same surface as
-                    // the Bitz tab, data scoped to the profile's grid.
-                    val (bitzAuthor, bitzNote) = authorBitzTarget!!
-                    androidx.activity.compose.BackHandler { authorBitzTarget = null }
-                    space.bitos.app.ui.bitz.BitzScreen(
-                        viewModel = homeViewModel,
-                        identityViewModel = identityViewModel,
-                        notePublisher = notePublisher,
-                        authorRepository = authorRepository,
-                        settingsStore = settingsStore,
-                        searchRepository = searchRepository,
-                        sensitiveShowByDefault = sensitiveShowByDefault,
-                        authorPubkey = bitzAuthor,
-                        initialNoteId = bitzNote,
-                        onExitAuthorMode = { authorBitzTarget = null },
-                        onOpenComposer = { showCreateNote = true },
-                        onOpenCreate = { showCreateHub = true },
-                        onOpenRemixComposer = { openSeededComposer(it) },
-                        onOpenRemixEditor = { openRemixEditor(it) },
-                        onOpenSoundEditor = { memeSoundSeed = it },
-                        onOpenAuthorProfile = { authorPageTarget = it },
-                    )
-                } else if (authorPageTarget != null) {
-                    // UX-010: full-page author profile ("You"-page parity).
-                    space.bitos.app.ui.profile.AuthorProfileScreen(
-                        authorPubkey = authorPageTarget!!,
-                        authorRepository = authorRepository,
-                        homeViewModel = homeViewModel,
-                        identityViewModel = identityViewModel,
-                        notePublisher = notePublisher,
-                        settingsStore = settingsStore,
-                        onClose = { authorRepository.close(); authorPageTarget = null },
-                        onOpenAuthor = { authorPageTarget = it; authorRepository.open(it) },
-                        onOpenExternalLink = { externalLinkTarget = it },
-                        onOpenNoteRef = { noteRefTarget = it },
-                        onOpenBitzPlayer = { author, note -> authorBitzTarget = author to note },
-                    )
-                } else {
-                    // Overlay destinations are mutually exclusive with the
-                    // tab content. Rendering both was the source of the
-                    // More/Settings stacked-layout bug.
-                    tabStateHolder.SaveableStateProvider(destination.name) {
-                        when (destination) {
-                            TopLevelDestination.HOME -> FeedScreen(homeViewModel, identityViewModel, notePublisher, authorRepository, settingsStore, videoOnly = false, relayManager = relayManager, onOpenProfile = { destination = TopLevelDestination.YOU }, onOpenDiscover = { destination = TopLevelDestination.DISCOVER }, onOpenHub = { showMore = true }, onOpenCreate = { showCreateHub = true }, onOpenComposer = { showCreateNote = true }, onOpenAuthorProfile = { authorPageTarget = it }, retapTick = feedRetapTick, sensitiveShowByDefault = sensitiveShowByDefault, storiesRepository = storiesRepository, dmRepository = dmRepository)
-                            TopLevelDestination.BITZ -> space.bitos.app.ui.bitz.BitzScreen(
+                    ShellOverlay.Bookmarks -> {
+                        space.bitos.app.ui.bookmarks.BookmarksScreen(
+                            viewModel = homeViewModel,
+                            identityViewModel = identityViewModel,
+                            notePublisher = notePublisher,
+                            onClose = { popOverlay() },
+                        )
+                    }
+                    ShellOverlay.CreateHub -> {
+                        // T4: the capture pipeline (record → trim → publish and
+                        // library import) is reachable from the Bitz header and
+                        // the Home app-bar camera icon. MEM-003/MEM-005: the
+                        // hub's sound/remix source pickers route through the
+                        // shell's trending surface, seeded composer and the
+                        // shared cycle pre-flight.
+                        val identityForHub by identityViewModel.state.collectAsStateWithLifecycle()
+                        space.bitos.app.ui.create.CreateScreen(
+                            mediaPublishViewModel = mediaPublishViewModel,
+                            accountPubkey = identityForHub.account?.pubkeyHex,
+                            remixLineageCycles = homeViewModel::remixLineageCycles,
+                            onOpenTrendingSounds = { overlayStack.replaceTop(ShellOverlay.TrendingSounds) },
+                            onOpenRemixComposer = { openSeededComposer(it) },
+                            onClose = { popOverlay() },
+                        )
+                    }
+                    is ShellOverlay.MemeRemix -> {
+                        androidx.compose.runtime.key(overlay) {
+                            val remixContext = androidx.compose.ui.platform.LocalContext.current
+                            val remixSlotStore = remember {
+                                space.bitos.app.ui.create.meme.MemeProjectStore(
+                                    java.io.File(remixContext.filesDir, "studio"),
+                                )
+                            }
+                            space.bitos.app.ui.create.meme.MemeEditorScreen(
+                                onClose = { popOverlay() },
+                                mediaPublishViewModel = mediaPublishViewModel,
+                                store = remixSlotStore,
+                                remixSeed = overlay.seed,
+                            )
+                        }
+                    }
+                    is ShellOverlay.MemeSound -> {
+                        androidx.compose.runtime.key(overlay) {
+                            val soundContext = androidx.compose.ui.platform.LocalContext.current
+                            val soundSlotStore = remember {
+                                space.bitos.app.ui.create.meme.MemeProjectStore(
+                                    java.io.File(soundContext.filesDir, "studio"),
+                                )
+                            }
+                            space.bitos.app.ui.create.meme.MemeEditorScreen(
+                                onClose = { popOverlay() },
+                                mediaPublishViewModel = mediaPublishViewModel,
+                                store = soundSlotStore,
+                                soundSeed = overlay.seed,
+                            )
+                        }
+                    }
+                    ShellOverlay.More -> {
+                        space.bitos.app.ui.more.MoreScreen(
+                            identityViewModel = identityViewModel,
+                            homeViewModel = homeViewModel,
+                            settingsStore = settingsStore,
+                            relayManager = relayManager,
+                            onOpenProfile = { clearOverlays(); destination = TopLevelDestination.YOU },
+                            onOpenDiscover = { clearOverlays(); destination = TopLevelDestination.DISCOVER },
+                            onOpenSettings = { overlayStack.push(ShellOverlay.Settings("about")) },
+                            onOpenStaticAbout = { overlayStack.push(ShellOverlay.StaticPage("about")) },
+                            onOpenStaticPrivacy = { overlayStack.push(ShellOverlay.StaticPage("privacy")) },
+                            onOpenStaticTerms = { overlayStack.push(ShellOverlay.StaticPage("terms")) },
+                            onOpenLightning = { overlayStack.push(ShellOverlay.Settings("lightning")) },
+                            onOpenSaved = { overlayStack.push(ShellOverlay.Bookmarks) },
+                            onOpenSounds = { overlayStack.push(ShellOverlay.TrendingSounds) },
+                            onOpenZaps = { overlayStack.push(ShellOverlay.Zaps) },
+                            onClose = { popOverlay() },
+                        )
+                    }
+                    is ShellOverlay.Settings -> {
+                        androidx.compose.runtime.key(overlay) {
+                            space.bitos.app.ui.settings.SettingsScreen(
+                                identityViewModel,
+                                store = settingsStore,
+                                feedRepository = feedRepository,
+                                relayManager = relayManager,
+                                notePublisher = notePublisher,
+                                notifications = notifications,
+                                algorithmStore = algorithmStore,
+                                homeViewModel = homeViewModel,
+                                privacyPrefs = privacyPrefs,
+                                profileLookup = profileLookup,
+                                initialSection = overlay.section,
+                                onBack = { popOverlay() },
+                            )
+                        }
+                    }
+                    is ShellOverlay.AuthorBitz -> {
+                        androidx.compose.runtime.key(overlay) {
+                            space.bitos.app.ui.bitz.BitzScreen(
                                 viewModel = homeViewModel,
                                 identityViewModel = identityViewModel,
                                 notePublisher = notePublisher,
                                 authorRepository = authorRepository,
                                 settingsStore = settingsStore,
                                 searchRepository = searchRepository,
-                                retapTick = feedRetapTick,
                                 sensitiveShowByDefault = sensitiveShowByDefault,
-                                onOpenComposer = { showCreateNote = true },
-                                onOpenCreate = { showCreateHub = true },
+                                authorPubkey = overlay.authorPubkey,
+                                initialNoteId = overlay.initialNoteId,
+                                onExitAuthorMode = { popOverlay() },
+                                onOpenComposer = { overlayStack.push(ShellOverlay.CreateNote()) },
+                                onOpenCreate = { overlayStack.push(ShellOverlay.CreateHub) },
                                 onOpenRemixComposer = { openSeededComposer(it) },
                                 onOpenRemixEditor = { openRemixEditor(it) },
-                                onOpenAuthorProfile = { authorPageTarget = it },
+                                onOpenSoundEditor = { overlayStack.push(ShellOverlay.MemeSound(it)) },
+                                onOpenAuthorProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
                             )
-                            TopLevelDestination.DISCOVER -> space.bitos.app.ui.discover.DiscoverScreen(
-                                searchRepository,
-                                homeViewModel,
-                                identityViewModel,
-                                notePublisher,
+                        }
+                    }
+                    is ShellOverlay.AuthorProfile -> {
+                        androidx.compose.runtime.key(overlay) {
+                            space.bitos.app.ui.profile.AuthorProfileScreen(
+                                authorPubkey = overlay.pubkey,
                                 authorRepository = authorRepository,
-                                onOpenAuthorProfile = { authorPageTarget = it },
-                                sensitiveShowByDefault = sensitiveShowByDefault,
-                                defaultZapSats = settingsSnapshot.defaultZapAmount,
+                                homeViewModel = homeViewModel,
+                                identityViewModel = identityViewModel,
+                                notePublisher = notePublisher,
+                                settingsStore = settingsStore,
+                                onClose = { popOverlay() },
+                                onOpenAuthor = {
+                                    overlayStack.push(ShellOverlay.AuthorProfile(it))
+                                    authorRepository.open(it)
+                                },
                                 onOpenExternalLink = { externalLinkTarget = it },
-                                // Discover mosaic → the shared reels player scoped to
-                                // the tile's author (same surface as profile grids).
-                                onOpenBitzPlayer = { author, note -> authorBitzTarget = author to note },
-                            )
-                            // APP-011: profiles feed names/avatars; the zap
-                            // chip routes to the author zap pipeline.
-                            // APP-012: the Activity surface hosts BOTH inbox
-                            // chips (prototype parity): notifications and —
-                            // since the tab merge — Chats (NIP-17 DMs).
-                            TopLevelDestination.ACTIVITY -> space.bitos.app.ui.inbox.InboxScreen(
-                                identityViewModel,
-                                notifications,
-                                homeViewModel,
-                                notePublisher,
-                                authorRepository,
-                                sensitiveShowByDefault = sensitiveShowByDefault,
-                                onOpenAuthorProfile = { authorPageTarget = it },
-                                dmUnreadCount = dmUnreadCount,
-                                chats = {
-                                    ChatDestination(
-                                        homeViewModel = homeViewModel,
-                                        identityViewModel = identityViewModel,
-                                        dmRepository = dmRepository,
-                                        onZapPeer = { peer ->
-                                            homeViewModel.selectZapAmount(settingsSnapshot.defaultZapAmount.toLong())
-                                            chatZapTarget = peer
-                                        },
-                                        onOpenProfile = { peer -> authorPageTarget = peer },
-                                    )
+                                onOpenNoteRef = { noteRefTarget = it },
+                                onOpenBitzPlayer = { author, note ->
+                                    overlayStack.push(ShellOverlay.AuthorBitz(author, note))
                                 },
                             )
-                            TopLevelDestination.YOU -> space.bitos.app.ui.profile.ProfileScreen(identityViewModel, settingsStore, feedRepository, relayManager, notePublisher, notifications, algorithmStore, homeViewModel, privacyPrefs, profileLookup = profileLookup, ownAuthorRepository = ownAuthorRepository, onOpenZaps = { showZaps = true }, onOpenBitzPlayer = { author, note -> authorBitzTarget = author to note }, onOpenMentionProfile = { authorPageTarget = it })
+                        }
+                    }
+                    null -> {
+                        // Overlay destinations are mutually exclusive with the
+                        // tab content. Rendering both was the source of the
+                        // More/Settings stacked-layout bug.
+                        tabStateHolder.SaveableStateProvider(destination.name) {
+                            when (destination) {
+                                TopLevelDestination.HOME -> FeedScreen(
+                                    homeViewModel, identityViewModel, notePublisher, authorRepository, settingsStore,
+                                    videoOnly = false, relayManager = relayManager,
+                                    onOpenProfile = { destination = TopLevelDestination.YOU },
+                                    onOpenDiscover = { destination = TopLevelDestination.DISCOVER },
+                                    onOpenHub = { overlayStack.push(ShellOverlay.More) },
+                                    onOpenCreate = { overlayStack.push(ShellOverlay.CreateHub) },
+                                    onOpenComposer = { overlayStack.push(ShellOverlay.CreateNote()) },
+                                    onOpenAuthorProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
+                                    retapTick = feedRetapTick,
+                                    sensitiveShowByDefault = sensitiveShowByDefault,
+                                    storiesRepository = storiesRepository,
+                                    dmRepository = dmRepository,
+                                )
+                                TopLevelDestination.BITZ -> space.bitos.app.ui.bitz.BitzScreen(
+                                    viewModel = homeViewModel,
+                                    identityViewModel = identityViewModel,
+                                    notePublisher = notePublisher,
+                                    authorRepository = authorRepository,
+                                    settingsStore = settingsStore,
+                                    searchRepository = searchRepository,
+                                    retapTick = feedRetapTick,
+                                    sensitiveShowByDefault = sensitiveShowByDefault,
+                                    onOpenComposer = { overlayStack.push(ShellOverlay.CreateNote()) },
+                                    onOpenCreate = { overlayStack.push(ShellOverlay.CreateHub) },
+                                    onOpenRemixComposer = { openSeededComposer(it) },
+                                    onOpenRemixEditor = { openRemixEditor(it) },
+                                    onOpenAuthorProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
+                                )
+                                TopLevelDestination.DISCOVER -> space.bitos.app.ui.discover.DiscoverScreen(
+                                    searchRepository,
+                                    homeViewModel,
+                                    identityViewModel,
+                                    notePublisher,
+                                    authorRepository = authorRepository,
+                                    onOpenAuthorProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
+                                    sensitiveShowByDefault = sensitiveShowByDefault,
+                                    defaultZapSats = settingsSnapshot.defaultZapAmount,
+                                    onOpenExternalLink = { externalLinkTarget = it },
+                                    // Discover mosaic → the shared reels player scoped to
+                                    // the tile's author (same surface as profile grids).
+                                    onOpenBitzPlayer = { author, note ->
+                                        overlayStack.push(ShellOverlay.AuthorBitz(author, note))
+                                    },
+                                )
+                                TopLevelDestination.ACTIVITY -> space.bitos.app.ui.inbox.InboxScreen(
+                                    identityViewModel,
+                                    notifications,
+                                    homeViewModel,
+                                    notePublisher,
+                                    authorRepository,
+                                    sensitiveShowByDefault = sensitiveShowByDefault,
+                                    onOpenAuthorProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
+                                    dmUnreadCount = dmUnreadCount,
+                                    chats = {
+                                        ChatDestination(
+                                            homeViewModel = homeViewModel,
+                                            identityViewModel = identityViewModel,
+                                            dmRepository = dmRepository,
+                                            onZapPeer = { peer ->
+                                                homeViewModel.selectZapAmount(settingsSnapshot.defaultZapAmount.toLong())
+                                                chatZapTarget = peer
+                                            },
+                                            onOpenProfile = { peer -> overlayStack.push(ShellOverlay.AuthorProfile(peer)) },
+                                        )
+                                    },
+                                )
+                                TopLevelDestination.YOU -> space.bitos.app.ui.profile.ProfileScreen(
+                                    identityViewModel, settingsStore, feedRepository, relayManager, notePublisher,
+                                    notifications, algorithmStore, homeViewModel, privacyPrefs,
+                                    profileLookup = profileLookup, ownAuthorRepository = ownAuthorRepository,
+                                    onOpenZaps = { overlayStack.push(ShellOverlay.Zaps) },
+                                    onOpenBitzPlayer = { author, note ->
+                                        overlayStack.push(ShellOverlay.AuthorBitz(author, note))
+                                    },
+                                    onOpenMentionProfile = { overlayStack.push(ShellOverlay.AuthorProfile(it)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -674,14 +701,14 @@ fun BitOSApp(
                         icon = AppIcons.Pen,
                         title = "New note",
                         subtitle = "text · poll · GIF · PoW",
-                        onClick = { showCreateSheet = false; showCreateNote = true },
+                        onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateNote()) },
                     )
                     Spacer(Modifier.height(8.dp))
                     CreateSheetRow(
                         icon = AppIcons.Camera,
                         title = "New Bitz",
                         subtitle = "camera → editor → publish",
-                        onClick = { showCreateSheet = false; showCreateHub = true },
+                        onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateHub) },
                     )
                     Spacer(Modifier.height(8.dp))
                     CreateSheetRow(
@@ -827,7 +854,11 @@ fun BitOSApp(
                 notePublisher = notePublisher,
                 onOpen = authorRepository::open,
                 onClose = { authorRepository.close(); deepLinkAuthor = null },
-                onOpenFullProfile = { authorRepository.close(); deepLinkAuthor = null; authorPageTarget = it },
+                onOpenFullProfile = {
+                    authorRepository.close()
+                    deepLinkAuthor = null
+                    overlayStack.push(ShellOverlay.AuthorProfile(it))
+                },
                 onLoadMore = authorRepository::loadMoreNotes,
             )
         }

@@ -30,6 +30,7 @@ final class BusinessCoreClientTests: XCTestCase {
     /// the project wire through the client — normalize clamps, commands
     /// apply, hit-test selects, palette/packs feed the sheets, bounds feed
     /// the selection chrome. Mirrors the common `memeSeams*` battery.
+    @MainActor
     func testMemeStudioSeams() {
         let client = FrameworkBusinessCoreClient()
         let project = #"{"v":1,"mode":"image","assets":[],"overlays":[]}"#
@@ -212,20 +213,20 @@ final class BusinessCoreClientTests: XCTestCase {
 
         let normalized = client.memeWireNormalize(wire, nowMs: now)
         XCTAssertTrue(normalized.contains(#""schema":"com.bitos.bitz.meme""#), normalized)
-        XCTAssertTrue(normalized.contains(#""futureField":7"#), normalized, "passthrough preserved")
+        XCTAssertTrue(normalized.contains(#""futureField":7"#), "passthrough preserved: \(normalized)")
         XCTAssertTrue(normalized.contains(#""updatedAt":\#(now)"#), normalized)
         XCTAssertEqual("", client.memeWireNormalize(#"{"schema":"com.other.meme"}"#, nowMs: now))
         XCTAssertEqual("", client.memeWireToLocal("junk"))
         XCTAssertEqual("", client.localToMemeWire("junk", nowMs: now))
 
         let local = client.memeWireToLocal(wire)
-        XCTAssertTrue(local.contains(#""size":97"#), local, "0.09 × 1080 → 97 px")
+        XCTAssertTrue(local.contains(#""size":97"#), "0.09 × 1080 → 97 px: \(local)")
         XCTAssertTrue(local.contains(#""startMs":250"#), local)
         XCTAssertTrue(local.contains(#""fx":"pop""#), local)
 
         let exported = client.localToMemeWire(local, nowMs: now)
         XCTAssertTrue(exported.contains(#""text":"wen moon""#), exported)
-        XCTAssertTrue(exported.contains(#""size":0.0898"#), exported, "px-referenced quantization")
+        XCTAssertTrue(exported.contains(#""size":0.0898"#), "px-referenced quantization: \(exported)")
     }
 
     /// MST-016: the export envelope carries the evened, long-edge-capped
@@ -242,7 +243,7 @@ final class BusinessCoreClientTests: XCTestCase {
         )
         XCTAssertTrue(envelope.contains(#""width":608"#), envelope)
         XCTAssertTrue(envelope.contains(#""height":1080"#), envelope)
-        XCTAssertTrue(envelope.contains(#""text":"GM""#), envelope, "caps default applies")
+        XCTAssertTrue(envelope.contains(#""text":"GM""#), "caps default applies: \(envelope)")
         XCTAssertEqual("", client.memeExportPlan("junk", sourceWidth: 10, sourceHeight: 10))
     }
 
@@ -456,5 +457,33 @@ final class BusinessCoreClientTests: XCTestCase {
         // Live arrivals keep tail eviction — refresh re-opens the head.
         window.insert(note("e", 400))
         XCTAssertEqual(window.snapshot().map(\.id), ["e", "b", "c"])
+    }
+
+    /// Phase 6 perf regression gate: 300-event burst insert + snapshot through
+    /// the shared FeedAggregator window seam.
+    func testMeasureFeedWindow300EventsBurstAndSnapshot() {
+        let client = FrameworkBusinessCoreClient()
+        let pubkey = String(repeating: "22", count: 32)
+        let burst = (0..<300).map { i in
+            FeedNote(
+                id: String(format: "%064x", i),
+                pubkey: pubkey,
+                content: "note #\(i) #bitcoin",
+                createdAt: Int64(1_710_000_000 + (i * 7) % 1000),
+                kind: 1,
+                replyTo: nil,
+                hashtags: ["bitcoin"],
+                mentions: [],
+                mediaUrls: [],
+                isProtocolPayload: false
+            )
+        }
+        measure {
+            let window = client.makeFeedWindow(maxItems: 200)
+            for item in burst {
+                _ = window.insert(item)
+            }
+            XCTAssertEqual(window.snapshot().count, 200)
+        }
     }
 }

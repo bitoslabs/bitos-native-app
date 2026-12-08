@@ -1,0 +1,35 @@
+# Curated Baseline Profile for BitOS Android (AOT-compiled by ART on install).
+# Covers cold start, Home feed scrolling, Bitz vertical pager/grid, Coil image
+# loading, Media3 ExoPlayer playback, and shared Nostr event verification.
+
+# Cold start & app shell
+HSPLspace/bitos/app/BitOsApplication;->**(**)**
+HSPLspace/bitos/app/MainActivity;->**(**)**
+HSPLspace/bitos/app/ui/BitOSAppKt;->**(**)**
+HSPLspace/bitos/app/ui/theme/**;->**(**)**
+
+# Home feed & shared note card hot paths
+HSPLspace/bitos/app/ui/feed/HomeViewModel;->**(**)**
+HSPLspace/bitos/app/ui/feed/FeedScreenKt;->**(**)**
+HSPLspace/bitos/app/ui/components/FeedNoteCardKt;->**(**)**
+HSPLspace/bitos/app/ui/components/RichContentKt;->**(**)**
+HSPLspace/bitos/app/ui/components/Nip27TokenCache;->**(**)**
+HSPLspace/bitos/app/ui/components/MediaAspectRatioCache;->**(**)**
+HSPLspace/bitos/app/ui/components/HexIdentityKt;->**(**)**
+HSPLspace/bitos/app/ui/components/HexShapeSingleton;->**(**)**
+HSPLspace/bitos/app/ui/components/FeedComponentsKt;->**(**)**
+
+# Bitz video pager, explore grid, & player pool
+HSPLspace/bitos/app/ui/bitz/BitzScreenKt;->**(**)**
+HSPLspace/bitos/app/player/VideoPlayerPool;->**(**)**
+HSPLspace/bitos/app/player/PosterPrefetcher;->**(**)**
+HSPLspace/bitos/app/player/TexturePlayerViewKt;->**(**)**
+
+# Relay ingest, SQLite cache, & shared BusinessCore hot paths
+HSPLspace/bitos/app/data/feed/FeedRepository;->**(**)**
+HSPLspace/bitos/app/data/relay/RelayPool;->**(**)**
+HSPLspace/bitos/app/data/db/SqliteEventCache;->**(**)**
+HSPLspace/bitos/core/nostr/NostrEventCodec;->**(**)**
+HSPLspace/bitos/core/nostr/Nip27;->**(**)**
+HSPLspace/bitos/core/feed/FeedAggregator;->**(**)**
+HSPLspace/bitos/core/feed/FeedRanking;->**(**)**

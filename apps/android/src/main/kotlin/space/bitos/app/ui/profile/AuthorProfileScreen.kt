@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,8 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import space.bitos.app.data.feed.AuthorRepository
-import space.bitos.app.data.feed.FeedUiState
 import space.bitos.app.identity.IdentityViewModel
 import space.bitos.app.ui.components.AppMenuDropdown
 import space.bitos.app.ui.components.AppMenuEntry
@@ -101,21 +104,22 @@ fun AuthorProfileScreen(
     LaunchedEffect(authorPubkey) { authorRepository.open(authorPubkey) }
 
     val authorState by authorRepository.state.collectAsStateWithLifecycle()
-    val feedState by homeViewModel.state.collectAsStateWithLifecycle()
-    val zapState by homeViewModel.zapState.collectAsStateWithLifecycle()
+    val contentState by homeViewModel.feedContentState.collectAsStateWithLifecycle()
+    val isFollowing by remember(homeViewModel, authorPubkey) {
+        homeViewModel.state.map { authorPubkey in it.following }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = authorPubkey in homeViewModel.state.value.following)
     val identityState by identityViewModel.state.collectAsStateWithLifecycle()
-    val publisherState by notePublisher.state.collectAsStateWithLifecycle()
     val settingsSnapshot by settingsStore.snapshot.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     val profile = authorState.profile
-    val isFollowing = feedState.following.contains(authorPubkey)
     val hasLightning = !profile?.lud16.isNullOrBlank()
 
     var tab by remember(authorPubkey) { mutableStateOf(0) }
     var showZap by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var npubCopied by remember { mutableStateOf(false) }
+    var zapRefreshTick by remember(authorPubkey) { mutableIntStateOf(0) }
     // X-style: tapping a note/grid tile opens its thread.
     var threadTarget by remember { mutableStateOf<FeedNote?>(null) }
     // Note zap from a profile card.
@@ -126,14 +130,14 @@ fun AuthorProfileScreen(
     val localActions by homeViewModel.localActions.collectAsStateWithLifecycle()
 
     val notes = authorState.notes
-    val tabNotes = notes.filter { it.replyTo == null }
-    val tabReplies = notes.filter { it.replyTo != null }
-    val tabBitz = notes.filter { it.video != null || it.mediaUrls.isNotEmpty() }
+    val tabNotes = remember(notes) { notes.filter { it.replyTo == null } }
+    val tabReplies = remember(notes) { notes.filter { it.replyTo != null } }
+    val tabBitz = remember(notes) { notes.filter { it.video != null || it.mediaUrls.isNotEmpty() } }
     // Web full-page profile parity: the Zaps tab shows what THIS viewer
     // verifiably zapped this author (local ledger — signed by us). Relays
     // cannot truthfully enumerate everyone else's zaps to an author, so
     // we never render an unverifiable total.
-    val sentToAuthor = remember(authorPubkey, feedState) {
+    val sentToAuthor = remember(authorPubkey, zapRefreshTick) {
         homeViewModel.sentZapRecords().filter { it.recipientPubkey == authorPubkey }
     }
     val tabs = listOf("Notes", "Replies", "Bitz", "Zaps")
@@ -224,7 +228,7 @@ fun AuthorProfileScreen(
 
         LazyColumn(Modifier.fillMaxSize()) {
             // ── Cover + avatar hero (zero-gap, You-page parity) ─────────
-            item(key = "hero") {
+            item(key = "hero", contentType = "hero") {
                 Column {
                     Box(
                         Modifier
@@ -289,7 +293,7 @@ fun AuthorProfileScreen(
             }
 
             // ── Identity block (centered, You-page parity) ──────────────
-            item(key = "identity") {
+            item(key = "identity", contentType = "identity") {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -343,7 +347,7 @@ fun AuthorProfileScreen(
             }
 
             // ── Actions: Zap + Follow (UX-010 mock parity) ──────────────
-            item(key = "actions") {
+            item(key = "actions", contentType = "actions") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -386,7 +390,7 @@ fun AuthorProfileScreen(
             }
 
             // ── Stats row (truthful counts from the author REQ window) ──
-            item(key = "stats") {
+            item(key = "stats", contentType = "stats") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -405,10 +409,10 @@ fun AuthorProfileScreen(
             }
 
             // ── About + info chips (shared AboutSection) ────────────────
-            item(key = "about") { AboutSection(profile) }
+            item(key = "about", contentType = "about") { AboutSection(profile) }
 
             // ── Pinned tab rail (Notes · Replies · Bitz) ─────────────────
-            stickyHeader(key = "tabs") {
+            stickyHeader(key = "tabs", contentType = "tabs") {
                 Column(Modifier.fillMaxWidth().background(BitOSColors.background)) {
                     Row(Modifier.fillMaxWidth().height(48.dp)) {
                         tabs.forEachIndexed { index, label ->
@@ -446,35 +450,45 @@ fun AuthorProfileScreen(
                 // Zaps tab (web parity): this viewer's verified zaps to the
                 // author, from the same shared ledger as the wallet.
                 if (sentToAuthor.isEmpty()) {
-                    item(key = "zaps-empty") { AuthorZapsEmptyState() }
+                    item(key = "zaps-empty", contentType = "empty") { AuthorZapsEmptyState() }
                 } else {
-                    item(key = "zaps-list") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            sentToAuthor.take(50).forEach { record ->
-                                space.bitos.app.ui.zap.ZapLedgerRow(
-                                    entry = space.bitos.core.model.SentZapLedger.LedgerEntry(
-                                        direction = space.bitos.core.model.SentZapLedger.Direction.SENT,
-                                        sats = record.amountSats,
-                                        peerPubkey = record.recipientPubkey,
-                                        createdAt = record.createdAt,
-                                        memo = record.memo,
-                                        targetNoteId = record.targetNoteId,
-                                    ),
-                                    profile = feedState.profiles[record.recipientPubkey],
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
+                    itemsIndexed(
+                        sentToAuthor.take(50),
+                        key = { _, record -> "zap-${record.id}" },
+                        contentType = { _, _ -> "zap-row" },
+                    ) { index, record ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = if (index == 0) 8.dp else 0.dp,
+                                    bottom = 8.dp,
+                                ),
+                        ) {
+                            space.bitos.app.ui.zap.ZapLedgerRow(
+                                entry = space.bitos.core.model.SentZapLedger.LedgerEntry(
+                                    direction = space.bitos.core.model.SentZapLedger.Direction.SENT,
+                                    sats = record.amountSats,
+                                    peerPubkey = record.recipientPubkey,
+                                    createdAt = record.createdAt,
+                                    memo = record.memo,
+                                    targetNoteId = record.targetNoteId,
+                                ),
+                                profile = contentState.profiles[record.recipientPubkey],
+                            )
                         }
                     }
                 }
             } else if (authorState.isLoading && notes.isEmpty()) {
-                item(key = "loading") {
+                item(key = "loading", contentType = "loading") {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = BitOSColors.primary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
                 }
             } else if (content.isEmpty()) {
-                item(key = "empty") {
+                item(key = "empty", contentType = "empty") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         AuthorTabEmptyState(tab)
                         // A timed-out page is not proof the author has no
@@ -485,28 +499,33 @@ fun AuthorProfileScreen(
                     }
                 }
             } else if (tab == 2) {
-                item(key = "bitz-grid") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-                        content.take(60).chunked(3).forEach { rowNotes ->
-                            Row(Modifier.fillMaxWidth()) {
-                                rowNotes.forEach { note ->
-                                    BitzGridTile(
-                                        note,
-                                        Modifier
-                                            .weight(1f)
-                                            .padding(1.dp)
-                                            .clickable(onClickLabel = "Play bitz") {
-                                                onOpenBitzPlayer(authorPubkey, note.id)
-                                            },
-                                    )
-                                }
-                                repeat(3 - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
-                            }
+                val bitzRows = content.take(60).chunked(3)
+                items(
+                    bitzRows,
+                    key = { rowNotes -> "bitz-row-${rowNotes.first().id}" },
+                    contentType = { "bitz-row" },
+                ) { rowNotes ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                        rowNotes.forEach { note ->
+                            BitzGridTile(
+                                note,
+                                Modifier
+                                    .weight(1f)
+                                    .padding(1.dp)
+                                    .clickable(onClickLabel = "Play bitz") {
+                                        onOpenBitzPlayer(authorPubkey, note.id)
+                                    },
+                            )
                         }
+                        repeat(3 - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
                     }
                 }
             } else {
-                items(content.take(50), key = { "note-${it.id}" }) { note ->
+                items(
+                    content.take(50),
+                    key = { "note-${it.id}" },
+                    contentType = { if (tab == 1) "reply-note" else "feed-note" },
+                ) { note ->
                     Column {
                         if (tab == 1) space.bitos.app.ui.profile.ReplyContextStrip()
                         // Same card as the home feed — rich body, media,
@@ -514,10 +533,10 @@ fun AuthorProfileScreen(
                         space.bitos.app.ui.components.FeedNoteCard(
                             note = note,
                             compact = settingsSnapshot.compactMode,
-                            profile = feedState.profiles[note.pubkey],
-                            bookmarked = note.id in feedState.bookmarkedIds || note.id in localActions.bookmarked,
+                            profile = contentState.profiles[note.pubkey],
+                            bookmarked = note.id in contentState.bookmarkedIds || note.id in localActions.bookmarked,
                             liked = note.id in localActions.liked,
-                            resolveMentionName = { hex -> feedState.profiles[hex]?.bestDisplayName },
+                            resolveMentionName = { hex -> contentState.profiles[hex]?.bestDisplayName },
                             onLike = { homeViewModel.toggleLike(note) },
                             onBookmark = { homeViewModel.toggleBookmark(note.id) },
                             onComment = { threadTarget = note },
@@ -530,7 +549,7 @@ fun AuthorProfileScreen(
                             isMuted = homeViewModel.isMuted(note.pubkey),
                             onMuteToggle = { homeViewModel.toggleMute(note.pubkey) },
                             onReport = { reason -> homeViewModel.report(note, reason) },
-                            pollTally = feedState.pollTallies[note.id],
+                            pollTally = contentState.pollTallies[note.id],
                             canVotePoll = identityState.account != null,
                             onLoadPollVotes = { homeViewModel.loadPollVotes(note.id) },
                             onVotePoll = { optionIndex -> homeViewModel.votePoll(note, optionIndex) },
@@ -546,7 +565,7 @@ fun AuthorProfileScreen(
             // Pages of five arrive on demand — this sentinel asks for the
             // next older page when it composes.
             if (authorState.canLoadMore && notes.isNotEmpty()) {
-                item(key = "load-more") {
+                item(key = "load-more", contentType = "load-more") {
                     LaunchedEffect(notes.size) { authorRepository.loadMoreNotes() }
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -561,13 +580,14 @@ fun AuthorProfileScreen(
                     }
                 }
             }
-            item(key = "bottom-space") { Spacer(Modifier.height(32.dp)) }
+            item(key = "bottom-space", contentType = "spacer") { Spacer(Modifier.height(32.dp)) }
         }
     }
 
     // X-style note detail: the tapped note's thread.
     val thread = threadTarget
     if (thread != null) {
+        val publisherState by notePublisher.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { threadTarget = null }) {
             space.bitos.app.ui.feed.CommentThreadSheet(
                 note = thread,
@@ -582,6 +602,8 @@ fun AuthorProfileScreen(
     // Note zap from a profile card (web PostCard zap parity).
     val zapNote = zapNoteTarget
     if (zapNote != null) {
+        val zapState by homeViewModel.zapState.collectAsStateWithLifecycle()
+        val zapFeedState by homeViewModel.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { homeViewModel.dismissZap(); zapNoteTarget = null },
         ) {
@@ -591,9 +613,12 @@ fun AuthorProfileScreen(
                 state = zapState,
                 profileName = profile?.bestDisplayName,
                 hasIdentity = identityState.account != null,
-                zapCount = feedState.zapCounts[zapNote.id] ?: 0,
-                paidRequestIds = feedState.zapRequestIds[zapNote.id] ?: emptySet(),
-                onPaid = { sats, memo -> homeViewModel.onZapPaid(zapNote, sats, memo) },
+                zapCount = zapFeedState.zapCounts[zapNote.id] ?: 0,
+                paidRequestIds = zapFeedState.zapRequestIds[zapNote.id] ?: emptySet(),
+                onPaid = { sats, memo ->
+                    homeViewModel.onZapPaid(zapNote, sats, memo)
+                    zapRefreshTick++
+                },
                 onAmountSelected = homeViewModel::selectZapAmount,
                 onZap = { sats, comment, anonymous ->
                     homeViewModel.selectZapAmount(sats)
@@ -647,6 +672,7 @@ fun AuthorProfileScreen(
 
     // Profile zap (NIP-57 p-tag only, no target note).
     if (showZap) {
+        val zapState by homeViewModel.zapState.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { homeViewModel.dismissZap(); showZap = false },
         ) {
@@ -656,7 +682,10 @@ fun AuthorProfileScreen(
                 state = zapState,
                 profileName = profile?.bestDisplayName,
                 hasIdentity = identityState.account != null,
-                onPaid = { sats, memo -> homeViewModel.onAuthorZapPaid(authorPubkey, sats, memo) },
+                onPaid = { sats, memo ->
+                    homeViewModel.onAuthorZapPaid(authorPubkey, sats, memo)
+                    zapRefreshTick++
+                },
                 onAmountSelected = homeViewModel::selectZapAmount,
                 onZap = { sats, comment, anonymous ->
                     homeViewModel.selectZapAmount(sats)

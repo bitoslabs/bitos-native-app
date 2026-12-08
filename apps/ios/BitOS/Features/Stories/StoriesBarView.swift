@@ -68,7 +68,7 @@ struct StoriesBarView: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: BitOSTheme.Spacing.md) {
+            LazyHStack(spacing: BitOSTheme.Spacing.md) {
                 CreateStoryCard(onClick: onCreateStory)
                 ForEach(authors) { author in
                     StoryCardView(author: author, seenIds: seenIds, profileFor: profileFor) {
@@ -143,14 +143,8 @@ private struct StoryCardView: View {
                 // first image; a play badge marks video slides.
                 if let latest = author.slides.first,
                    let preview = latest.videoPoster ?? latest.imageUrls.first ?? latest.imageUrl,
-                   let url = URL(string: preview) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            BitOSTheme.surfaceElevated
-                        }
-                    }
+                   URL(string: preview) != nil {
+                    RemoteImageView(url: preview, contentMode: .fill)
                 } else {
                     LinearGradient(
                         colors: storyCardGradient(author.slides.first?.gradient),
@@ -356,11 +350,13 @@ struct StoryViewerView: View {
             videoFailed = false
             videoBuffering = false
             onSeen(slide.id)
-            while progress < 1.0 {
+            while !Task.isCancelled && progress < 1.0 {
                 try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled else { return }
                 if paused { continue }
                 progress += 0.05 / segmentSeconds
             }
+            guard !Task.isCancelled else { return }
             advance()
         }
         .onChange(of: index) {
@@ -463,8 +459,10 @@ struct StoryViewerView: View {
                         burstScale = 0.55
                         withAnimation(.easeOut(duration: 0.16)) { burstScale = 1.15 }
                         try? await Task.sleep(nanoseconds: 90_000_000)
+                        guard !Task.isCancelled else { return }
                         withAnimation(.easeInOut(duration: 0.09)) { burstScale = 1.0 }
                         try? await Task.sleep(nanoseconds: 430_000_000)
+                        guard !Task.isCancelled else { return }
                         self.burstAt = nil
                     }
                     .allowsHitTesting(false)
@@ -494,12 +492,8 @@ struct StoryViewerView: View {
     private var slideBackground: some View {
         if isVideo, !videoFailed, let videoUrl = slide?.videoUrl.flatMap(URL.init(string:)) {
             ZStack {
-                if let poster = slide?.videoPoster.flatMap(URL.init(string:)) {
-                    AsyncImage(url: poster) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        }
-                    }
+                if let poster = slide?.videoPoster, URL(string: poster) != nil {
+                    RemoteImageView(url: poster, contentMode: .fill)
                 }
                 StoryVideoLayer(
                     url: videoUrl,
@@ -532,6 +526,10 @@ struct StoryViewerView: View {
         let isGif = url.path.lowercased().hasSuffix(".gif")
         if isGif {
             StoryGifView(url: url)
+        } else if let cached = RemoteImageCache.image(for: url.absoluteString) {
+            Image(uiImage: cached)
+                .resizable()
+                .scaledToFill()
         } else {
             AsyncImage(url: url) { phase in
                 if let image = phase.image {

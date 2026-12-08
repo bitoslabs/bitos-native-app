@@ -73,4 +73,24 @@ final class EventStoreTests: XCTestCase {
         try store.insert(stored)
         XCTAssertNil(try store.recentEvents(limit: 1).first?.relayUrl)
     }
+
+    /// Phase 6 perf regression gate: batch-inserting a 300-event EOSE burst
+    /// inside a single SQLite transaction must stay well within budget.
+    func testMeasureBatchInsert300Events() throws {
+        let batch = (0..<300).map { i in
+            event(id: String(format: "%064x", i), createdAt: Int64(1_710_000_000 + i), content: "burst note \(i)")
+        }
+        measure {
+            guard let store = try? makeStore() else {
+                XCTFail("failed to open in-memory EventStore")
+                return
+            }
+            do {
+                try store.insertBatch(batch)
+                XCTAssertEqual(store.rowCount, 300)
+            } catch {
+                XCTFail("insertBatch failed: \(error)")
+            }
+        }
+    }
 }

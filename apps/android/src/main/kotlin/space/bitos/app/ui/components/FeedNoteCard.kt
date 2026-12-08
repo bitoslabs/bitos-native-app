@@ -76,6 +76,25 @@ fun rememberRelativeTimeNow(createdAtSeconds: Long): Long {
 }
 
 /**
+ * Isolated leaf composable for relative timestamps so periodic clock ticks
+ * recompose only this single Text node rather than the enclosing FeedNoteCard.
+ */
+@Composable
+fun RelativeTimeText(
+    createdAtSeconds: Long,
+    modifier: Modifier = Modifier,
+    color: Color = BitOSColors.textTertiary,
+) {
+    val nowSeconds = rememberRelativeTimeNow(createdAtSeconds)
+    Text(
+        text = formatTimeAgo(createdAtSeconds, nowSeconds),
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = modifier,
+    )
+}
+
+/**
  * The feed note card, promoted from FeedScreen so every surface (home feed,
  * own profile / "You" page, author profile) renders notes with identical
  * behavior: NIP-27 rich body with tappable entities + line clamp, sensitive
@@ -196,11 +215,7 @@ fun FeedNoteCard(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(
-                        formatTimeAgo(note.createdAt, rememberRelativeTimeNow(note.createdAt)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BitOSColors.textTertiary,
-                    )
+                    RelativeTimeText(createdAtSeconds = note.createdAt)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -226,13 +241,13 @@ fun FeedNoteCard(
             SensitiveCover(onReveal = { revealed = true })
         } else {
             RichText(
-                tokens = remember(note.content) { space.bitos.core.nostr.Nip27.tokenize(note.content) },
+                tokens = remember(note.id, note.content) { Nip27TokenCache.tokenize(note.id, note.content) },
                 hiddenMediaUrls = remember(note.mediaUrls) { note.mediaUrls.toSet() },
                 resolveMentionName = resolveMentionName,
                 onOpenNoteRef = onOpenNoteRef,
                 onOpenExternalLink = onOpenExternalLink,
                 maxLines = if (expanded) Int.MAX_VALUE else NOTE_COLLAPSE_LINES,
-                onOverflow = { canExpand = it },
+                onOverflow = { overflow -> if (overflow != canExpand) canExpand = overflow },
                 onOpenProfile = onOpenMentionProfile,
             )
             if (canExpand || expanded) {

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +76,8 @@ import space.bitos.app.ui.components.AppMenuItem
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -150,20 +153,22 @@ fun ProfileScreen(
     var showFollowing by remember { mutableStateOf(false) }
     var showFollowersInfo by remember { mutableStateOf(false) }
     var npubCopied by remember { mutableStateOf(false) }
-    val profileEditState by identityViewModel.profileEditState.collectAsStateWithLifecycle()
     val account = state.account
 
     if (account != null) {
         // ── Own profile page (legacy Flutter profile_view parity) ──────
-        val feedState by homeViewModel.state.collectAsStateWithLifecycle()
+        val contentState by homeViewModel.feedContentState.collectAsStateWithLifecycle()
+        val followingCount by remember(homeViewModel) {
+            homeViewModel.state.map { it.following.size }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = homeViewModel.state.value.following.size)
+        val followersCount by remember(homeViewModel) {
+            homeViewModel.state.map { it.followers.size }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = homeViewModel.state.value.followers.size)
         val localActions by homeViewModel.localActions.collectAsStateWithLifecycle()
-        val zapState by homeViewModel.zapState.collectAsStateWithLifecycle()
-        val identityState by identityViewModel.state.collectAsStateWithLifecycle()
-        val publisherState by notePublisher.state.collectAsStateWithLifecycle()
         // APP-018 compact mode: note-card density follows the appearance
         // setting on this surface too (same card as the home feed).
         val settingsSnapshot by settingsStore.snapshot.collectAsStateWithLifecycle()
-        val profile = feedState.profiles[account.pubkeyHex]
+        val profile = contentState.profiles[account.pubkeyHex]
         var tab by remember(account.pubkeyHex) { mutableStateOf(0) }
         // Author-scoped own content (dedicated REQ, paginated); reposts stay
         // on the feed window's best-effort kind-6 projection.
@@ -176,14 +181,18 @@ fun ProfileScreen(
         }
         val ownAuthorState by ownAuthorRepository.state.collectAsStateWithLifecycle()
         val own = ownAuthorState.notes
-        val tabNotes = own.filter { it.replyTo == null }
-        val tabReplies = own.filter { it.replyTo != null }
-        val tabBitz = own.filter { it.video != null || it.mediaUrls.isNotEmpty() }
-        val tabReposts = feedState.notes.filter { it.repostedBy == account.pubkeyHex }
+        val tabNotes = remember(own) { own.filter { it.replyTo == null } }
+        val tabReplies = remember(own) { own.filter { it.replyTo != null } }
+        val tabBitz = remember(own) { own.filter { it.video != null || it.mediaUrls.isNotEmpty() } }
+        val tabReposts = remember(contentState.notes, account.pubkeyHex) {
+            contentState.notes.filter { it.repostedBy == account.pubkeyHex }
+        }
         // Web full-page profile parity: a Zaps tab fed by the same merged
         // ledger as the zap wallet (local sent + verified received 9735).
         val notificationsState by notifications.state.collectAsStateWithLifecycle()
-        val receivedZaps = notificationsState.items.filter { it.kind == space.bitos.core.model.NotificationKind.ZAP }
+        val receivedZaps = remember(notificationsState.items) {
+            notificationsState.items.filter { it.kind == space.bitos.core.model.NotificationKind.ZAP }
+        }
         val zapSummary = remember(receivedZaps, account.pubkeyHex) {
             space.bitos.core.model.AuthorZaps.summary(
                 pubkey = account.pubkeyHex,
@@ -216,7 +225,7 @@ fun ProfileScreen(
                 .background(BitOSColors.background),
         ) {
             // ── Cover + avatar hero (zero-gap, legacy _ProfileHeader) ────
-            item(key = "hero") {
+            item(key = "hero", contentType = "hero") {
                 Column {
                     Box(Modifier.fillMaxWidth()) {
                         // Banner (or brand gradient fallback) + hex pattern + scrims.
@@ -309,7 +318,7 @@ fun ProfileScreen(
             }
 
             // ── Identity block (centered, legacy _ProfileInfo) ────────────
-            item(key = "identity") {
+            item(key = "identity", contentType = "identity") {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -371,7 +380,7 @@ fun ProfileScreen(
             }
 
             // ── Actions: Edit profile pill + ⋯ menu (legacy parity) ───────
-            item(key = "actions") {
+            item(key = "actions", contentType = "actions") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -431,7 +440,7 @@ fun ProfileScreen(
                 }
             }
 
-            item(key = "completion") {
+            item(key = "completion", contentType = "completion") {
                 ProfileCompletionCard(
                     missing = profileCompletionFields(profile),
                     onFinish = { showEdit = true },
@@ -439,20 +448,20 @@ fun ProfileScreen(
             }
 
             // ── Stats row (evenly spaced) ─────────────────────────────────
-            item(key = "stats") {
+            item(key = "stats", contentType = "stats") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     StatPill("Posts", formatCount(tabNotes.size))
-                    StatPill("Following", formatCount(feedState.following.size), onClick = {
+                    StatPill("Following", formatCount(followingCount), onClick = {
                         // You stays composed after its first visit, so tapping
                         // Following is also the explicit recovery action for a
                         // missed/timed-out one-shot contact-list request.
                         feedRepository.refreshProfileAndFollowing(account.pubkeyHex)
                         showFollowing = true
                     })
-                    StatPill("Followers", formatCount(feedState.followers.size), onClick = { showFollowersInfo = true })
+                    StatPill("Followers", formatCount(followersCount), onClick = { showFollowersInfo = true })
                     // Web stats-row parity: truthful sats figure from the
                     // merged ledger (tapping opens the zap wallet).
                     StatPill("Sats zapped", space.bitos.core.model.ZapFormat.sats(zapSummary.totalSats), onClick = onOpenZaps)
@@ -460,10 +469,10 @@ fun ProfileScreen(
             }
 
             // ── About + info chips (legacy _AboutSection) ─────────────────
-            item(key = "about") { AboutSection(profile) }
+            item(key = "about", contentType = "about") { AboutSection(profile) }
 
             // ── Pinned tab rail (Notes · Replies · Bitz · Reposts) ────────
-            stickyHeader(key = "tabs") {
+            stickyHeader(key = "tabs", contentType = "tabs") {
                 // UX: no surface block behind the rail — it blends with the
                 // page background (opaque so pinned content stays masked).
                 Column(Modifier.fillMaxWidth().background(BitOSColors.background)) {
@@ -502,23 +511,33 @@ fun ProfileScreen(
             if (tab == 4) {
                 // Zaps tab (web "Zaps" parity): merged ledger entries.
                 if (zapEntries.isEmpty()) {
-                    item(key = "zaps-empty") { ZapTabEmptyState() }
+                    item(key = "zaps-empty", contentType = "empty") { ZapTabEmptyState() }
                 } else {
-                    item(key = "zaps-list") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            zapEntries.take(50).forEach { entry ->
-                                space.bitos.app.ui.zap.ZapLedgerRow(
-                                    entry = entry,
-                                    profile = feedState.profiles[entry.peerPubkey],
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
+                    itemsIndexed(
+                        zapEntries.take(50),
+                        key = { index, entry -> "zap-$index-${entry.direction}-${entry.createdAt}-${entry.sats}" },
+                        contentType = { _, _ -> "zap-row" },
+                    ) { index, entry ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = if (index == 0) 8.dp else 0.dp,
+                                    bottom = 8.dp,
+                                ),
+                        ) {
+                            space.bitos.app.ui.zap.ZapLedgerRow(
+                                entry = entry,
+                                profile = contentState.profiles[entry.peerPubkey],
+                            )
                         }
                     }
                 }
             } else if (content.isEmpty() && tab != 3 && ownAuthorState.isLoading) {
                 // Own author REQ still in flight — distinguish loading from empty.
-                item(key = "own-loading") {
+                item(key = "own-loading", contentType = "loading") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             androidx.compose.material3.CircularProgressIndicator(
@@ -536,7 +555,7 @@ fun ProfileScreen(
                     }
                 }
             } else if (content.isEmpty()) {
-                item(key = "empty") {
+                item(key = "empty", contentType = "empty") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         TabEmptyState(tab)
                         // Own tabs come from a dedicated REQ; an empty result
@@ -549,40 +568,45 @@ fun ProfileScreen(
                     }
                 }
             } else if (tab == 2) {
-                item(key = "bitz-grid") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-                        content.take(60).chunked(3).forEach { rowNotes ->
-                            Row(Modifier.fillMaxWidth()) {
-                                rowNotes.forEach { note ->
-                                    BitzGridTile(
-                                        note,
-                                        Modifier
-                                            .weight(1f)
-                                            .padding(1.dp)
-                                            .clickable(onClickLabel = "Play bitz") {
-                                                onOpenBitzPlayer(account.pubkeyHex, note.id)
-                                            },
-                                    )
-                                }
-                                repeat(3 - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
-                            }
+                val bitzRows = content.take(60).chunked(3)
+                items(
+                    bitzRows,
+                    key = { rowNotes -> "bitz-row-${rowNotes.first().id}" },
+                    contentType = { "bitz-row" },
+                ) { rowNotes ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                        rowNotes.forEach { note ->
+                            BitzGridTile(
+                                note,
+                                Modifier
+                                    .weight(1f)
+                                    .padding(1.dp)
+                                    .clickable(onClickLabel = "Play bitz") {
+                                        onOpenBitzPlayer(account.pubkeyHex, note.id)
+                                    },
+                            )
                         }
+                        repeat(3 - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
                     }
                 }
             } else {
-                items(content.take(50), key = { "note-${it.id}" }) { note ->
+                items(
+                    content.take(50),
+                    key = { "note-${it.id}" },
+                    contentType = { if (tab == 1) "reply-note" else if (tab == 3) "repost-note" else "feed-note" },
+                ) { note ->
                     Column {
                         if (tab == 1) ReplyContextStrip()
-                        if (tab == 3) RepostHeader(note, feedState.profiles)
+                        if (tab == 3) RepostHeader(note, contentState.profiles)
                         // Same card as the home feed: rich body, media,
                         // polls and the full action row — no fork.
                         space.bitos.app.ui.components.FeedNoteCard(
                             note = note,
                             compact = settingsSnapshot.compactMode,
-                            profile = feedState.profiles[note.pubkey],
-                            bookmarked = note.id in feedState.bookmarkedIds || note.id in localActions.bookmarked,
+                            profile = contentState.profiles[note.pubkey],
+                            bookmarked = note.id in contentState.bookmarkedIds || note.id in localActions.bookmarked,
                             liked = note.id in localActions.liked,
-                            resolveMentionName = { hex -> feedState.profiles[hex]?.bestDisplayName },
+                            resolveMentionName = { hex -> contentState.profiles[hex]?.bestDisplayName },
                             onLike = { homeViewModel.toggleLike(note) },
                             onBookmark = { homeViewModel.toggleBookmark(note.id) },
                             onComment = { threadTarget = note },
@@ -595,8 +619,8 @@ fun ProfileScreen(
                             isMuted = homeViewModel.isMuted(note.pubkey),
                             onMuteToggle = { homeViewModel.toggleMute(note.pubkey) },
                             onReport = { reason -> homeViewModel.report(note, reason) },
-                            pollTally = feedState.pollTallies[note.id],
-                            canVotePoll = identityState.account != null,
+                            pollTally = contentState.pollTallies[note.id],
+                            canVotePoll = state.account != null,
                             onLoadPollVotes = { homeViewModel.loadPollVotes(note.id) },
                             onVotePoll = { optionIndex -> homeViewModel.votePoll(note, optionIndex) },
                             onOpenExternalLink = { externalLink = it },
@@ -610,15 +634,16 @@ fun ProfileScreen(
             // Own tabs paginated by the dedicated author REQ: crossing the
             // rendered cap while more pages exist pulls the next page.
             if (tab != 4 && content.size > 50 && ownAuthorState.canLoadMore && !ownAuthorState.isLoadingMore) {
-                item(key = "own-load-more") {
+                item(key = "own-load-more", contentType = "load-more") {
                     LaunchedEffect(content.size) { ownAuthorRepository.loadMoreNotes() }
                 }
             }
-            item(key = "bottom-space") { Spacer(Modifier.height(32.dp)) }
+            item(key = "bottom-space", contentType = "spacer") { Spacer(Modifier.height(32.dp)) }
         }
 
         // ── Shared-card overlays (home-feed parity) ─────────────────────
         threadTarget?.let { target ->
+            val publisherState by notePublisher.state.collectAsStateWithLifecycle()
             androidx.compose.material3.ModalBottomSheet(onDismissRequest = { threadTarget = null }) {
                 space.bitos.app.ui.feed.CommentThreadSheet(
                     note = target,
@@ -630,17 +655,19 @@ fun ProfileScreen(
             }
         }
         zapNoteTarget?.let { target ->
+            val zapState by homeViewModel.zapState.collectAsStateWithLifecycle()
+            val zapFeedState by homeViewModel.state.collectAsStateWithLifecycle()
             androidx.compose.material3.ModalBottomSheet(
                 onDismissRequest = { homeViewModel.dismissZap(); zapNoteTarget = null },
             ) {
                 space.bitos.app.ui.feed.ZapContent(
                     note = target,
-                    lud16 = feedState.profiles[target.pubkey]?.lud16,
+                    lud16 = contentState.profiles[target.pubkey]?.lud16,
                     state = zapState,
-                    profileName = feedState.profiles[target.pubkey]?.bestDisplayName,
-                    hasIdentity = identityState.account != null,
-                    zapCount = feedState.zapCounts[target.id] ?: 0,
-                    paidRequestIds = feedState.zapRequestIds[target.id] ?: emptySet(),
+                    profileName = contentState.profiles[target.pubkey]?.bestDisplayName,
+                    hasIdentity = state.account != null,
+                    zapCount = zapFeedState.zapCounts[target.id] ?: 0,
+                    paidRequestIds = zapFeedState.zapRequestIds[target.id] ?: emptySet(),
                     onPaid = { sats, memo -> homeViewModel.onZapPaid(target, sats, memo) },
                     onAmountSelected = homeViewModel::selectZapAmount,
                     onZap = { sats, comment, anonymous ->
@@ -648,7 +675,7 @@ fun ProfileScreen(
                         homeViewModel.zap(target, comment, anonymous)
                     },
                     onClose = { homeViewModel.dismissZap(); zapNoteTarget = null },
-                    profilePictureUrl = feedState.profiles[target.pubkey]?.picture,
+                    profilePictureUrl = contentState.profiles[target.pubkey]?.picture,
                 )
             }
         }
@@ -771,6 +798,7 @@ fun ProfileScreen(
     }
 
     if (showEdit && state.account != null) {
+        val profileEditState by identityViewModel.profileEditState.collectAsStateWithLifecycle()
         val editProfile = homeViewModel.state.value.profiles[state.account!!.pubkeyHex]
         // Legacy Routes.PROFILE_EDIT parity: a full page, not a sheet.
         Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
@@ -890,7 +918,8 @@ private fun ConnectionsBottomSheet(
             if (pubkeys.isEmpty()) {
                 Text(emptyText, color = BitOSColors.textSecondary, modifier = Modifier.padding(vertical = 20.dp))
             } else {
-                pubkeys.sorted().take(100).forEach { pubkey ->
+                val sortedPubkeys = remember(pubkeys) { pubkeys.sorted().take(100) }
+                sortedPubkeys.forEach { pubkey ->
                     val profile = profiles[pubkey]
                     Row(
                         Modifier

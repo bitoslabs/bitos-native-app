@@ -89,9 +89,12 @@ final class BootSplashTests: XCTestCase {
 
     /// SwiftUI `Color` → sRGB components via UIKit (Color has no component API).
     private func rgba(_ color: Color) -> (r: Double, g: Double, b: Double, a: Double) {
-        var (r, g, b, a) = (0.0, 0.0, 0.0, 0.0)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
         UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (r, g, b, a)
+        return (Double(r), Double(g), Double(b), Double(a))
     }
 
     func testBorderColorRipplesBetweenBrandColors() {

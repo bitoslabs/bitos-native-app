@@ -105,8 +105,6 @@ struct InboxView: View {
                 symbol: "bell.badge"
             )
         } else {
-            let sections = displaySections
-            let sentZapsEmpty = environment.sentZaps.records.isEmpty
             VStack(spacing: 0) {
                 // Prototype `activityTab` chips: ALWAYS visible — they are
                 // the tab-level navigation inside Activity and must never
@@ -118,6 +116,8 @@ struct InboxView: View {
                     // conversation view with its own back chevron.
                     chats
                 } else {
+                let sections = displaySections
+                let sentZapsEmpty = environment.sentZaps.records.isEmpty
                 header
                 if searchOpen || !query.isEmpty {
                     searchRow
@@ -611,15 +611,21 @@ private func kindTint(_ kind: NotificationKind) -> Color {
     }
 }
 
-/// "21 sats" / "1,234 sats" / "500 msat" for fractional amounts.
-private func formatSats(_ msat: Int64) -> String {
+@MainActor
+private let satsNumberFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.groupingSeparator = ","
     formatter.numberStyle = .decimal
+    return formatter
+}()
+
+/// "21 sats" / "1,234 sats" / "500 msat" for fractional amounts.
+@MainActor
+private func formatSats(_ msat: Int64) -> String {
     if msat % 1_000 == 0 {
-        return (formatter.string(from: NSNumber(value: msat / 1_000)) ?? "\(msat / 1_000)") + " sats"
+        return (satsNumberFormatter.string(from: NSNumber(value: msat / 1_000)) ?? "\(msat / 1_000)") + " sats"
     }
-    return (formatter.string(from: NSNumber(value: msat)) ?? "\(msat)") + " msat"
+    return (satsNumberFormatter.string(from: NSNumber(value: msat)) ?? "\(msat)") + " msat"
 }
 
 /// One bordered row for aggregated kinds (zap/likes/repost/follow).
@@ -996,14 +1002,15 @@ private struct MentionQuoteCard: View {
     @State private var revealed = false
     @State private var lightboxUrl: String?
 
-    private static let tokenPattern = "(?:@[A-Za-z0-9_.]+|nostr:npub1[0-9a-z]+)"
+    private static let tokenRegex = try? NSRegularExpression(
+        pattern: "(?:@[A-Za-z0-9_.]+|nostr:npub1[0-9a-z]+)"
+    )
 
     private var styledText: Text {
-        let regex = try? NSRegularExpression(pattern: Self.tokenPattern)
         let ns = content as NSString
         var segments: [Text] = []
         var cursor = 0
-        let matches = regex?.matches(in: content, range: NSRange(location: 0, length: ns.length)) ?? []
+        let matches = Self.tokenRegex?.matches(in: content, range: NSRange(location: 0, length: ns.length)) ?? []
         for match in matches {
             if match.range.location > cursor {
                 segments.append(Text(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))))

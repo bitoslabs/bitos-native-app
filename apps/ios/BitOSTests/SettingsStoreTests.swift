@@ -77,11 +77,12 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(BitOSTheme.accentOverride, 0xF7931A)
         // Palette pick round-trips through shared validation (canonicalized
         // to uppercase) and re-syncs the override.
-        XCTAssertTrue(store.setAccentColor(hex: "#6366f1"))
+        store.setAccentColor(hex: "#6366f1")
         XCTAssertEqual(store.state.accentColorHex, "#6366F1")
         XCTAssertEqual(BitOSTheme.accentOverride, 0x6366F1)
         // Rejected values persist nothing and keep the last good accent.
-        XCTAssertFalse(store.setAccentColor(hex: "orange"))
+        store.setAccentColor(hex: "orange")
+        XCTAssertEqual(store.state.accentColorHex, "#6366F1")
         XCTAssertEqual(BitOSTheme.accentOverride, 0x6366F1)
     }
 
@@ -188,17 +189,17 @@ final class SettingsStoreTests: XCTestCase {
         ]
         // 1080 target → ×1.25 cap 1350 → tallest fitting = 1080.
         XCTAssertEqual(
-            bridge.mediaPickRenditionUrl(renditionSpecs: specs, primaryUrl: "https://x/primary.mp4", targetHeight: 1080),
+            bridge.mediaPickRenditionUrl(renditionSpecs: specs, primaryUrl: "https://x/primary.mp4", targetHeight: 1080, qualityWire: "auto"),
             "https://x/1080.mp4"
         )
         // 480 target → everything overshoots → smallest (client downscales).
         XCTAssertEqual(
-            bridge.mediaPickRenditionUrl(renditionSpecs: specs, primaryUrl: "https://x/primary.mp4", targetHeight: 480),
+            bridge.mediaPickRenditionUrl(renditionSpecs: specs, primaryUrl: "https://x/primary.mp4", targetHeight: 480, qualityWire: "auto"),
             "https://x/720.mp4"
         )
         // No ladder → primary untouched.
         XCTAssertEqual(
-            bridge.mediaPickRenditionUrl(renditionSpecs: [], primaryUrl: "https://x/primary.mp4", targetHeight: 1080),
+            bridge.mediaPickRenditionUrl(renditionSpecs: [], primaryUrl: "https://x/primary.mp4", targetHeight: 1080, qualityWire: "auto"),
             "https://x/primary.mp4"
         )
     }

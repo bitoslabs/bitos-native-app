@@ -106,12 +106,6 @@ fun DiscoverScreen(
     /** Prototype mosaic parity: Explore Bitz tiles open the shared player. */
     onOpenBitzPlayer: (authorPubkey: String, noteId: String) -> Unit = { _, _ -> },
 ) {
-    val state by search.state.collectAsStateWithLifecycle()
-    val homeState = if (homeViewModel != null) {
-        homeViewModel.state.collectAsStateWithLifecycle().value
-    } else {
-        space.bitos.app.data.feed.FeedUiState()
-    }
     var input by remember { mutableStateOf("") }
     // UX-010: creator/result author taps open the profile sheet.
     var authorTarget by remember { mutableStateOf<String?>(null) }
@@ -174,10 +168,16 @@ fun DiscoverScreen(
                 onOpenBitz = onOpenBitzPlayer,
             )
         } else {
+            val state by search.state.collectAsStateWithLifecycle()
+            val contentState = if (homeViewModel != null) {
+                homeViewModel.feedContentState.collectAsStateWithLifecycle().value
+            } else {
+                space.bitos.app.ui.feed.HomeFeedContentState()
+            }
             // Search the normal feed cache immediately. SearchRepository
             // additionally filters newly arriving verified relay events.
-            val cachedMatches = remember(input, homeState.notes) {
-                homeState.notes.filter { note ->
+            val cachedMatches = remember(input, contentState.notes) {
+                contentState.notes.filter { note ->
                     note.kind in SearchScope.GENERAL.kinds && SearchResults.matches(note, input)
                 }
             }
@@ -187,7 +187,7 @@ fun DiscoverScreen(
             SearchResults(
                 state = state.copy(
                     results = visibleResults,
-                    profiles = homeState.profiles + state.profiles,
+                    profiles = contentState.profiles + state.profiles,
                 ),
                 homeViewModel = homeViewModel,
                 identityViewModel = identityViewModel,
@@ -276,7 +276,7 @@ private fun DiscoverHome(
         verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
     ) {
         if (recentSearches.isNotEmpty()) {
-            item(key = "recent") {
+            item(key = "recent", contentType = "recent") {
                 Column {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -296,7 +296,7 @@ private fun DiscoverHome(
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
-                        items(recentSearches) { query ->
+                        items(recentSearches, key = { it }, contentType = { "recent_chip" }) { query ->
                             RecentChip(query = query, onPick = { onRecentPick(query) })
                         }
                     }
@@ -304,7 +304,7 @@ private fun DiscoverHome(
             }
         }
         if (trending.isNotEmpty()) {
-            item(key = "trending") {
+            item(key = "trending", contentType = "trending") {
                 Column {
                     SectionHeader("Trending on Nostr")
                     TrendingCard(hits = trending, onTopic = onTopic)
@@ -312,7 +312,7 @@ private fun DiscoverHome(
             }
         }
         if (creators.isNotEmpty()) {
-            item(key = "creators") {
+            item(key = "creators", contentType = "creators") {
                 Column {
                     SectionHeader("Creators to follow")
                     CreatorsRail(
@@ -326,7 +326,7 @@ private fun DiscoverHome(
             }
         }
         if (bitzTiles.isNotEmpty()) {
-            item(key = "bitz") {
+            item(key = "bitz", contentType = "bitz") {
                 Column {
                     SectionHeader("Explore Bitz")
                     BitzMosaic(
@@ -338,7 +338,7 @@ private fun DiscoverHome(
             }
         }
         if (trending.isEmpty() && creators.isEmpty() && bitzTiles.isEmpty()) {
-            item(key = "connecting") {
+            item(key = "connecting", contentType = "connecting") {
                 if (homeState.hasLoadedAnyEvent) {
                     DiscoverFootnote()
                 } else {
@@ -360,7 +360,7 @@ private fun DiscoverHome(
                 }
             }
         } else {
-            item(key = "footnote") { DiscoverFootnote() }
+            item(key = "footnote", contentType = "footnote") { DiscoverFootnote() }
         }
     }
 }
@@ -492,7 +492,7 @@ private fun CreatorsRail(
     onOpenAuthor: (String) -> Unit,
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(people, key = { it.pubkey }) { person ->
+        items(people, key = { it.pubkey }, contentType = { "creator_card" }) { person ->
             val followed = person.pubkey in following
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -747,10 +747,10 @@ private fun PostsTab(
     // (iOS FeedNoteCard parity). Hosts without a feed VM keep the plain card.
     val vm = homeViewModel
     var zapTarget by remember { mutableStateOf<FeedNote?>(null) }
-    val homeState = if (vm != null) {
-        vm.state.collectAsStateWithLifecycle().value
+    val contentState = if (vm != null) {
+        vm.feedContentState.collectAsStateWithLifecycle().value
     } else {
-        space.bitos.app.data.feed.FeedUiState()
+        space.bitos.app.ui.feed.HomeFeedContentState()
     }
     val actions = if (vm != null) {
         vm.localActions.collectAsStateWithLifecycle().value
@@ -762,15 +762,16 @@ private fun PostsTab(
     val zapTargetNote = zapTarget
     if (zapTargetNote != null && vm != null && identityViewModel != null) {
         val zapState by vm.zapState.collectAsStateWithLifecycle()
+        val zapFeedState by vm.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { vm.dismissZap(); zapTarget = null }) {
             space.bitos.app.ui.feed.ZapContent(
                 note = zapTargetNote,
-                lud16 = homeState.profiles[zapTargetNote.pubkey]?.lud16,
+                lud16 = contentState.profiles[zapTargetNote.pubkey]?.lud16,
                 state = zapState,
-                profileName = homeState.profiles[zapTargetNote.pubkey]?.bestDisplayName,
+                profileName = contentState.profiles[zapTargetNote.pubkey]?.bestDisplayName,
                 hasIdentity = identityViewModel.state.value.account != null,
-                zapCount = homeState.zapCounts[zapTargetNote.id] ?: 0,
-                paidRequestIds = homeState.zapRequestIds[zapTargetNote.id] ?: emptySet(),
+                zapCount = zapFeedState.zapCounts[zapTargetNote.id] ?: 0,
+                paidRequestIds = zapFeedState.zapRequestIds[zapTargetNote.id] ?: emptySet(),
                 onPaid = { sats, memo -> vm.onZapPaid(zapTargetNote, sats, memo) },
                 onAmountSelected = vm::selectZapAmount,
                 onZap = { sats, comment, anonymous ->
@@ -790,7 +791,7 @@ private fun PostsTab(
         // npub hit: creator card at top (inset above the full-bleed rows)
         val creatorProfile = state.resolvedNpub?.let { state.profiles[it] }
         if (state.resolvedNpub != null) {
-            item(key = "creator") {
+            item(key = "creator", contentType = "creator") {
                 Box(Modifier.padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.sm)) {
                     CreatorCard(
                         pubkey = state.resolvedNpub!!,
@@ -801,7 +802,7 @@ private fun PostsTab(
             }
         }
         if (state.results.isEmpty() && !state.isSearching) {
-            item(key = "empty") {
+            item(key = "empty", contentType = "empty") {
                 Box(Modifier.fillMaxWidth().padding(BitOSSpacing.xl), contentAlignment = Alignment.Center) {
                     Text(
                         if (state.hasSearched) "No results. Relays may not support search or the query is too narrow."
@@ -833,10 +834,10 @@ private fun PostsTab(
             } else {
                 space.bitos.app.ui.components.FeedNoteCard(
                     note = note,
-                    profile = homeState.profiles[note.pubkey] ?: state.profiles[note.pubkey],
-                    bookmarked = note.id in homeState.bookmarkedIds || note.id in actions.bookmarked,
+                    profile = contentState.profiles[note.pubkey] ?: state.profiles[note.pubkey],
+                    bookmarked = note.id in contentState.bookmarkedIds || note.id in actions.bookmarked,
                     liked = note.id in actions.liked,
-                    resolveMentionName = { hex -> homeState.profiles[hex]?.bestDisplayName },
+                    resolveMentionName = { hex -> contentState.profiles[hex]?.bestDisplayName },
                     onLike = { vm.toggleLike(note) },
                     onBookmark = { vm.toggleBookmark(note.id) },
                     onComment = {
@@ -856,13 +857,13 @@ private fun PostsTab(
                     // Local ranking signals (web interaction-profile parity).
                     authorDemoted = vm.interaction?.isAuthorDemoted(note.pubkey) == true,
                     tagDemoted = note.hashtags.firstOrNull()?.let { vm.interaction?.isTagDemoted(it) } == true,
-                    interactionAuthorName = homeState.profiles[note.pubkey]?.bestDisplayName,
+                    interactionAuthorName = contentState.profiles[note.pubkey]?.bestDisplayName,
                     onNotInterested = { vm.notInterested(note) },
                     onHideNote = { vm.hideNote(note) },
                     onToggleAuthorDemotion = { vm.toggleShowLessFrom(note.pubkey) },
                     onToggleTagDemotion = vm::toggleShowLessAbout,
                     // APP-008 poll voting.
-                    pollTally = homeState.pollTallies[note.id],
+                    pollTally = contentState.pollTallies[note.id],
                     canVotePoll = canVotePoll,
                     onLoadPollVotes = { vm.loadPollVotes(note.id) },
                     onVotePoll = { optionIndex -> vm.votePoll(note, optionIndex) },
@@ -892,10 +893,10 @@ private fun PeopleTab(
     homeViewModel: space.bitos.app.ui.feed.HomeViewModel?,
     onOpenAuthor: (String) -> Unit = {},
 ) {
-    val homeState = if (homeViewModel != null) {
-        homeViewModel.state.collectAsStateWithLifecycle().value
+    val headerState = if (homeViewModel != null) {
+        homeViewModel.feedHeaderState.collectAsStateWithLifecycle().value
     } else {
-        space.bitos.app.data.feed.FeedUiState()
+        space.bitos.app.ui.feed.HomeFeedHeaderState()
     }
     LazyColumn(
         contentPadding = PaddingValues(
@@ -904,7 +905,7 @@ private fun PeopleTab(
         ),
         verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
     ) {
-        items(people, key = { it.pubkey }) { person ->
+        items(people, key = { it.pubkey }, contentType = { "person_row" }) { person ->
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = BitOSColors.surface,
@@ -937,7 +938,7 @@ private fun PeopleTab(
                             color = BitOSColors.textTertiary,
                         )
                     }
-                    val following = person.pubkey in homeState.following
+                    val following = person.pubkey in headerState.following
                     androidx.compose.material3.TextButton(onClick = { homeViewModel?.toggleFollow(person.pubkey) }) {
                         Text(
                             if (following) "Following" else "Follow",
@@ -964,7 +965,7 @@ private fun HashtagsTab(
         ),
         verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
     ) {
-        items(hits, key = { it.tag }) { hit ->
+        items(hits, key = { it.tag }, contentType = { "hashtag_row" }) { hit ->
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = BitOSColors.surface,

@@ -26,6 +26,8 @@ struct ProfileView: View {
     /// head window or Home sat on the Following timeline.
     @State private var ownStore: AuthorStore?
     @State private var sentZaps = SentZapsStore()
+    @State private var cachedZapTotal = "0"
+    @State private var cachedZapEntries: [ZapsView.LedgerRow] = []
     /** Web `/bitz?author=<npub>#bitz=<id>` parity: Bitz-tab tile → the
      *  shared reels player scoped to this account. */
     @State private var bitzPlayerTarget: BitzPlayerTarget?
@@ -176,6 +178,31 @@ struct ProfileView: View {
                 own.open(authorPubkey: pubkey)
             }
         }
+        .task(id: npubCopied) {
+            guard npubCopied else { return }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            npubCopied = false
+        }
+        .task(id: zapDataSignature) {
+            if let account = store.account {
+                cachedZapTotal = zapTotalText(account: account)
+            } else {
+                cachedZapTotal = "0"
+            }
+            if ownTab == 4 {
+                cachedZapEntries = zapLedgerEntries()
+            }
+        }
+        .task(id: ownTab == 4) {
+            if ownTab == 4 {
+                cachedZapEntries = zapLedgerEntries()
+            }
+        }
+    }
+
+    private var zapDataSignature: String {
+        "\(store.account?.pubkeyHex ?? "")|\(sentZaps.records.count)|\(sentZaps.records.first?.id ?? "")|\(environment.inboxStore.items.count)"
     }
 
     // MARK: - Own profile
@@ -337,7 +364,7 @@ struct ProfileView: View {
                 // Web stats-row parity: truthful sats from the merged
                 // ledger (tap opens the zap wallet).
                 Button { showZaps = true } label: {
-                    stat("Sats zapped", zapTotalText(account: account))
+                    stat("Sats zapped", cachedZapTotal)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Zap wallet")
@@ -375,10 +402,6 @@ struct ProfileView: View {
                 UIPasteboard.general.string = account.npub
                 UISelectionFeedbackGenerator().selectionChanged()
                 npubCopied = true
-                Task {
-                    try? await Task.sleep(for: .seconds(1.8))
-                    npubCopied = false
-                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: npubCopied ? AppIcons.check : AppIcons.copy)
@@ -576,13 +599,9 @@ struct ProfileView: View {
 
     private func bannerCover(_ profile: ProfileMetadata?) -> some View {
         ZStack {
-            if let banner = profile?.banner, !banner.isEmpty, let url = URL(string: banner) {
-                AsyncImage(url: url) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    defaultCover
-                }
-                .overlay(DefaultCoverHexPattern())
+            if let banner = profile?.banner, !banner.isEmpty, URL(string: banner) != nil {
+                RemoteImageView(url: banner, contentMode: .fill)
+                    .overlay(DefaultCoverHexPattern())
             } else {
                 defaultCover
             }
@@ -836,7 +855,7 @@ struct ProfileView: View {
     /// Zaps tab body: entries from the shared ledger, newest first.
     @ViewBuilder
     private var zapTabContent: some View {
-        let entries = zapLedgerEntries()
+        let entries = cachedZapEntries
         if entries.isEmpty {
             VStack(spacing: BitOSTheme.Spacing.md) {
                 Text("⚡")
@@ -1142,13 +1161,9 @@ struct ProfileNoteCard: View {
         } else if !images.isEmpty {
             HStack(spacing: 2) {
                 ForEach(images.prefix(3), id: \.self) { urlString in
-                    AsyncImage(url: URL(string: urlString)) { image in
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } placeholder: {
-                        BitzTilePlaceholder()
-                    }
-                    .frame(width: 104, height: 104)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    RemoteImageView(url: urlString, contentMode: .fill)
+                        .frame(width: 104, height: 104)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -1169,13 +1184,17 @@ struct BitzPlayerTarget: Identifiable {
 struct BitzGridTile: View {
     let note: FeedNote
 
-    private var imageURL: URL? {
+    private var imageURLString: String? {
         // Video notes lead with their own poster (NIP-92 imeta `thumb`);
         // image notes and poster-less videos fall through to content
         // images, then the video URL.
-        if let poster = note.video?.posterUrl ?? note.video?.url { return URL(string: poster) }
+        if let poster = note.video?.posterUrl ?? note.video?.url, URL(string: poster) != nil {
+            return poster
+        }
         let images = note.mediaUrls.filter { !$0.hasVideoExtension }
-        if let first = images.first { return URL(string: first) }
+        if let first = images.first, URL(string: first) != nil {
+            return first
+        }
         return nil
     }
 
@@ -1191,12 +1210,8 @@ struct BitzGridTile: View {
 
     var body: some View {
         ZStack {
-            if let url = imageURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    BitzTilePlaceholder()
-                }
+            if let urlString = imageURLString {
+                RemoteImageView(url: urlString, contentMode: .fill)
             } else {
                 BitzTilePlaceholder()
             }
@@ -1231,11 +1246,7 @@ struct BitzVideoTile: View {
     var body: some View {
         ZStack {
             if let url {
-                AsyncImage(url: url) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    BitzTilePlaceholder()
-                }
+                RemoteImageView(url: url.absoluteString, contentMode: .fill)
             } else {
                 BitzTilePlaceholder()
             }

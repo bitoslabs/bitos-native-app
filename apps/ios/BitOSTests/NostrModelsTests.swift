@@ -1,3 +1,4 @@
+import BusinessCore
 import XCTest
 @testable import BitOS
 
@@ -128,13 +129,13 @@ final class BusinessCoreFacadeTests: XCTestCase {
         // Web-parity search REQ pair: base (`#t` + recent-sample fallback)
         // everywhere + NIP-50 `search` as its own subscription; Bitz passes
         // standard media kinds only — never kind-1.
-        let bitzSearch = bridge.searchRelayRequests(
+        let bitzSearch = BusinessCoreBridge().searchRelayRequests(
             subscriptionId: "bs1",
             query: "lightning",
             kinds: [20, 21, 22, 34235, 34236].map { KotlinInt(value: Int32($0)) }
         ) as SearchResults.RelaySearchRequests?
         XCTAssertNotNil(bitzSearch)
-        XCTAssertTrue(bitzSearch!.baseRequest.contains(#""#t":["lightning"],"limit":180"#))
+        XCTAssertTrue(bitzSearch!.baseRequest.contains(##""#t":["lightning"],"limit":180"##))
         XCTAssertTrue(bitzSearch!.baseRequest.contains(#""kinds":[20,21,22,34235,34236],"limit":240"#))
         XCTAssertEqual(
             bitzSearch!.searchRequest,

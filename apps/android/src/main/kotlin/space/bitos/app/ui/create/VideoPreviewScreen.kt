@@ -126,15 +126,18 @@ fun VideoPreviewScreen(
         Box(Modifier.fillMaxSize()) {
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = true
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
+                    space.bitos.app.player.createTexturePlayerView(
+                        context = ctx,
+                        useController = true,
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                        transparentShutter = false,
+                    )
                 },
                 update = {
-                    it.player = player
+                    if (it.player !== player) it.player = player
                     it.scaleX = if (mirrored) -1f else 1f
                 },
+                onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize(),
             )
             Column(

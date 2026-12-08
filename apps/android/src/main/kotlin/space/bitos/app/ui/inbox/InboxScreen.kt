@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -56,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import space.bitos.app.data.feed.AuthorRepository
 import space.bitos.app.data.feed.NotificationRepository
@@ -140,9 +143,13 @@ fun InboxScreen(
 ) {
     val identity by identityViewModel.state.collectAsStateWithLifecycle()
     val state by notifications.state.collectAsStateWithLifecycle()
-    val feedState by homeViewModel.state.collectAsStateWithLifecycle()
-    val publishState by notePublisher.state.collectAsStateWithLifecycle()
-    val authorState by authorRepository.state.collectAsStateWithLifecycle()
+    val profiles by homeViewModel.feedProfiles.collectAsStateWithLifecycle()
+    val following by remember(homeViewModel) {
+        homeViewModel.state.map { it.following }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = homeViewModel.state.value.following)
+    val blocked by remember(homeViewModel) {
+        homeViewModel.state.map { it.blocked }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = homeViewModel.state.value.blocked)
     var filter by rememberSaveable { mutableStateOf(InboxFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -169,14 +176,12 @@ fun InboxScreen(
         }
     }
 
-    val profiles = feedState.profiles
-
     // APP-014 zap-out rows: the sent side is a local ledger, reloaded on
     // every entry to the tab (records only change from other surfaces).
     val sentZaps = remember { homeViewModel.sentZapRecords() }
 
-    val sections = remember(state.items, state.readIds, filter, query, profiles, feedState.blocked, sentZaps) {
-        displaySections(state, filter, query, profiles, feedState.blocked, sentZaps)
+    val sections = remember(state.items, state.readIds, filter, query, profiles, blocked, sentZaps) {
+        displaySections(state, filter, query, profiles, blocked, sentZaps)
     }
 
     // Fetch previews for whatever targets are visible (groups + zap-out).
@@ -255,7 +260,7 @@ fun InboxScreen(
                         sections = sections,
                         state = state,
                         profiles = profiles,
-                        following = feedState.following,
+                        following = following,
                         sensitiveShowByDefault = sensitiveShowByDefault,
                         onMarkRead = notifications::markRead,
                         onFollow = homeViewModel::toggleFollow,
@@ -275,6 +280,7 @@ fun InboxScreen(
 
     // Deep links: target note → thread sheet; otherwise → author sheet.
     threadTarget?.let { note ->
+        val publishState by notePublisher.state.collectAsStateWithLifecycle()
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { threadTarget = null }) {
             CommentThreadSheet(
                 note = note,
@@ -288,10 +294,12 @@ fun InboxScreen(
         }
     }
     authorTarget?.let { authorPubkey ->
+        val authorState by authorRepository.state.collectAsStateWithLifecycle()
+        val sheetFeedState by homeViewModel.state.collectAsStateWithLifecycle()
         space.bitos.app.ui.profile.AuthorProfileSheetHost(
             authorPubkey = authorPubkey,
             state = authorState,
-            feedState = feedState,
+            feedState = sheetFeedState,
             homeViewModel = homeViewModel,
             identityViewModel = identityViewModel,
             notePublisher = notePublisher,
@@ -480,7 +488,10 @@ private fun ActivityList(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         sections.forEach { section ->
             section.title?.let { title ->
-                item(key = "section-$title-${section.rows.firstOrNull()?.newestAt}") {
+                item(
+                    key = "section-$title-${section.rows.firstOrNull()?.newestAt}",
+                    contentType = "section-header",
+                ) {
                     Text(
                         title.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
@@ -491,61 +502,75 @@ private fun ActivityList(
                     )
                 }
             }
-            section.rows.forEach { row ->
-                item(key = rowKey(row), contentType = "activity-row") {
+            items(
+                items = section.rows,
+                key = ::rowKey,
+                contentType = { row ->
                     when (row) {
-                        is ActivityRow.Group -> {
-                            val group = row.group
-                            val isRead = group.itemIds.all { it in state.readIds }
-                            val rowActions = RowActions(
-                                isRead = isRead,
-                                targetEventId = group.targetEventId,
-                                kind = group.kind,
-                                actorPubkey = group.actors.firstOrNull(),
-                                isMuted = group.kind in state.mutedKinds,
-                                onMarkRead = { onMarkRead(group.itemIds) },
-                                // Web `openRow`: opening marks the row read.
-                                onOpen = {
-                                    if (!isRead) onMarkRead(group.itemIds)
-                                    openGroup(group, state, onOpenThread, onOpenAuthor)
-                                },
-                                onOpenAuthor = { group.actors.firstOrNull()?.let(onOpenAuthor) },
-                                onToggleMute = { onToggleMute(group.kind) },
-                                onShowRaw = {
-                                    rawJsonFor = group.itemIds.firstOrNull { it in state.rawEvents }
-                                        ?.let { state.rawEvents[it] }
-                                },
-                            )
-                            if (group.kind == NotificationKind.MENTION || group.kind == NotificationKind.REPLY) {
-                                MentionCardRow(
-                                    group = group,
-                                    preview = group.itemIds.firstOrNull()?.let { state.previews[it] },
-                                    sensitiveShowByDefault = sensitiveShowByDefault,
-                                    profiles = profiles,
-                                    actions = rowActions,
-                                )
-                            } else {
-                                GroupRow(
-                                    group = group,
-                                    origin = group.targetEventId?.let { state.origins[it] },
-                                    profiles = profiles,
-                                    following = following,
-                                    onFollow = onFollow,
-                                    actions = rowActions,
-                                )
-                            }
+                        is ActivityRow.Group -> if (
+                            row.group.kind == NotificationKind.MENTION ||
+                            row.group.kind == NotificationKind.REPLY
+                        ) {
+                            "mention-row"
+                        } else {
+                            "group-row"
                         }
-                        is ActivityRow.SentZap -> SentZapRow(
-                            record = row.record,
-                            origin = row.record.targetNoteId?.let { state.origins[it] },
-                            profiles = profiles,
-                            onOpen = { openSentZap(row.record, state, onOpenThread, onOpenAuthor) },
-                        )
+                        is ActivityRow.SentZap -> "sent-zap-row"
                     }
+                },
+            ) { row ->
+                when (row) {
+                    is ActivityRow.Group -> {
+                        val group = row.group
+                        val isRead = group.itemIds.all { it in state.readIds }
+                        val rowActions = RowActions(
+                            isRead = isRead,
+                            targetEventId = group.targetEventId,
+                            kind = group.kind,
+                            actorPubkey = group.actors.firstOrNull(),
+                            isMuted = group.kind in state.mutedKinds,
+                            onMarkRead = { onMarkRead(group.itemIds) },
+                            // Web `openRow`: opening marks the row read.
+                            onOpen = {
+                                if (!isRead) onMarkRead(group.itemIds)
+                                openGroup(group, state, onOpenThread, onOpenAuthor)
+                            },
+                            onOpenAuthor = { group.actors.firstOrNull()?.let(onOpenAuthor) },
+                            onToggleMute = { onToggleMute(group.kind) },
+                            onShowRaw = {
+                                rawJsonFor = group.itemIds.firstOrNull { it in state.rawEvents }
+                                    ?.let { state.rawEvents[it] }
+                            },
+                        )
+                        if (group.kind == NotificationKind.MENTION || group.kind == NotificationKind.REPLY) {
+                            MentionCardRow(
+                                group = group,
+                                preview = group.itemIds.firstOrNull()?.let { state.previews[it] },
+                                sensitiveShowByDefault = sensitiveShowByDefault,
+                                profiles = profiles,
+                                actions = rowActions,
+                            )
+                        } else {
+                            GroupRow(
+                                group = group,
+                                origin = group.targetEventId?.let { state.origins[it] },
+                                profiles = profiles,
+                                following = following,
+                                onFollow = onFollow,
+                                actions = rowActions,
+                            )
+                        }
+                    }
+                    is ActivityRow.SentZap -> SentZapRow(
+                        record = row.record,
+                        origin = row.record.targetNoteId?.let { state.origins[it] },
+                        profiles = profiles,
+                        onOpen = { openSentZap(row.record, state, onOpenThread, onOpenAuthor) },
+                    )
                 }
             }
         }
-        item(key = "paging-footer") {
+        item(key = "paging-footer", contentType = "paging-footer") {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

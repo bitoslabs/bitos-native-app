@@ -30,18 +30,22 @@ struct DiscoverView: View {
     @State private var externalLink: String?
 
     var body: some View {
+        let isQueryEmpty = input.trimmingCharacters(in: .whitespaces).isEmpty
+        let results = isQueryEmpty ? [] : displayedResults
+        let profiles = isQueryEmpty ? [:] : displayedProfiles
+        let signature = isQueryEmpty ? "" : fanInSignature(results: results, profiles: profiles)
         NavigationStack {
             VStack(spacing: 0) {
                 searchBar
-                if input.trimmingCharacters(in: .whitespaces).isEmpty {
+                if isQueryEmpty {
                     topicChips { topic in input = "#\(topic)" }
                 } else {
                     VStack(spacing: 0) {
-                        tabRow
+                        tabRow(resultsCount: results.count)
                         switch tab {
                         case 1: PeopleTab(people: peopleRows)
                         case 2: HashtagsTab(hits: hashtagHits) { input = "#\($0)" }
-                        default: postsList
+                        default: postsList(results: results, profiles: profiles)
                         }
                     }
                 }
@@ -53,12 +57,17 @@ struct DiscoverView: View {
         // Fan-in rows re-derive when the relay stream or the query changes;
         // the signature is cheap (ids + profile render fields), the bridge
         // round-trip it guards is not.
-        .task(id: fanInSignature) {
+        .task(id: signature) {
+            if isQueryEmpty {
+                peopleRows = []
+                hashtagHits = []
+                return
+            }
             peopleRows = Self.derivePeople(
-                results: displayedResults,
-                profiles: displayedProfiles
+                results: results,
+                profiles: profiles
             )
-            hashtagHits = Self.deriveHashtags(results: displayedResults)
+            hashtagHits = Self.deriveHashtags(results: results)
         }
         .onChange(of: input) { _, newValue in
             // SearchStore applies the shared 400 ms relay debounce.
@@ -172,9 +181,9 @@ struct DiscoverView: View {
 
     // MARK: - Results tabs
 
-    private var tabRow: some View {
+    private func tabRow(resultsCount: Int) -> some View {
         let tabs: [(String, Int)] = [
-            ("Posts", displayedResults.count),
+            ("Posts", resultsCount),
             ("People", peopleRows.count),
             ("Hashtags", hashtagHits.count),
         ]
@@ -213,7 +222,7 @@ struct DiscoverView: View {
     /// Posts tab: the resolved npub creator (when any) plus the same feed
     /// card the home timeline uses — full like/comment/repost/zap/bookmark
     /// interactions against the shared feed store.
-    private var postsList: some View {
+    private func postsList(results: [FeedNote], profiles: [String: ProfileMetadata]) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let npub = environment.searchStore.resolvedNpub {
@@ -222,7 +231,7 @@ struct DiscoverView: View {
                     } label: {
                         CreatorCard(
                             pubkey: npub,
-                            profile: displayedProfiles[npub]
+                            profile: profiles[npub]
                                 ?? environment.feedStore.profiles[npub]
                         )
                     }
@@ -232,10 +241,10 @@ struct DiscoverView: View {
                     .padding(.horizontal, BitOSTheme.Spacing.screen)
                     .padding(.bottom, BitOSTheme.Spacing.sm)
                 }
-                if displayedResults.isEmpty {
+                if results.isEmpty {
                     resultsEmptyState
                 }
-                ForEach(displayedResults) { note in
+                ForEach(results) { note in
                     resultCardRow(note)
                 }
             }
@@ -331,9 +340,9 @@ struct DiscoverView: View {
     /// Data signature guarding the bridge round-trips: result ids plus the
     /// profile fields the rows render. Cheap to rebuild every render; the
     /// JSON derivation it gates runs once per actual change.
-    private var fanInSignature: String {
-        let ids = displayedResults.map(\.id).joined(separator: ",")
-        let profileDigest = displayedProfiles.values
+    private func fanInSignature(results: [FeedNote], profiles: [String: ProfileMetadata]) -> String {
+        let ids = results.map(\.id).joined(separator: ",")
+        let profileDigest = profiles.values
             .map { "\($0.pubkey)|\($0.name ?? "")|\($0.displayName ?? "")|\($0.nip05 ?? "")" }
             .sorted()
             .joined(separator: ",")

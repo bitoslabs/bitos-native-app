@@ -46,7 +46,7 @@ final class RelayManagerStoreTests: XCTestCase {
         XCTAssertTrue(store.relays.first?.primary ?? false)
     }
 
-    func testAddValidatesPersistsAndRoundTrips() {
+    func testAddValidatesPersistsAndRoundTrips() throws {
         XCTAssertTrue(store.add(rawUrl: "wss://added.relay"))
         XCTAssertEqual("wss://added.relay", store.relays.last?.url)
         XCTAssertTrue(store.relays.last?.write ?? false)

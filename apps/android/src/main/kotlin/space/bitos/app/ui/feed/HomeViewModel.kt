@@ -27,6 +27,19 @@ import space.bitos.app.data.feed.FeedUiState
  * skip the lazy list on chrome-only StateFlow emissions.
  */
 @Immutable
+data class HomeFeedHeaderState(
+    val timeline: FeedTimeline = FeedTimeline.FOR_YOU,
+    val filter: space.bitos.core.feed.FeedFilter = space.bitos.core.feed.FeedFilter.ALL,
+    val isLoading: Boolean = true,
+    val accountPubkey: String? = null,
+    val followingResolved: Boolean = false,
+    val following: Set<String> = emptySet(),
+    val relayHealth: space.bitos.app.data.feed.RelayHealth = space.bitos.app.data.feed.RelayHealth(connected = 0, total = 0),
+    val forYouCount: Int = 0,
+    val followingCount: Int = 0,
+)
+
+@Immutable
 data class HomeFeedContentState(
     val notes: List<space.bitos.core.feed.FeedNote> = emptyList(),
     val profiles: Map<String, space.bitos.core.model.ProfileMetadata> = emptyMap(),
@@ -41,6 +54,7 @@ data class HomeFeedContentState(
  * optimistic action toggles); product rules stay in the shared core and
  * repository. Never touches sockets or the database directly.
  */
+@androidx.compose.runtime.Stable
 class HomeViewModel(
     private val repository: FeedRepository,
     private val notePublisher: space.bitos.app.data.publish.NotePublisher? = null,
@@ -81,6 +95,42 @@ class HomeViewModel(
             // zap sheet never flashes the construction-time empty value.
             started = SharingStarted.Eagerly,
             initialValue = repository.state.value.profiles,
+        )
+
+    /**
+     * Header & shell-status projection for FeedScreen. Isolates chrome from
+     * note/profile/tally/zap bursts so relay updates do not invalidate the
+     * entire FeedScreen scope.
+     */
+    val feedHeaderState: StateFlow<HomeFeedHeaderState> = repository.state
+        .map { state ->
+            HomeFeedHeaderState(
+                timeline = state.timeline,
+                filter = state.filter,
+                isLoading = state.isLoading,
+                accountPubkey = state.accountPubkey,
+                followingResolved = state.followingResolved,
+                following = state.following,
+                relayHealth = state.relayHealth,
+                forYouCount = state.forYouCount,
+                followingCount = state.followingCount,
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            initialValue = HomeFeedHeaderState(
+                timeline = repository.state.value.timeline,
+                filter = repository.state.value.filter,
+                isLoading = repository.state.value.isLoading,
+                accountPubkey = repository.state.value.accountPubkey,
+                followingResolved = repository.state.value.followingResolved,
+                following = repository.state.value.following,
+                relayHealth = repository.state.value.relayHealth,
+                forYouCount = repository.state.value.forYouCount,
+                followingCount = repository.state.value.followingCount,
+            ),
         )
 
     /**

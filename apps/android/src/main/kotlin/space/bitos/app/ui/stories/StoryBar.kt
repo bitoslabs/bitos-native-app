@@ -1269,15 +1269,19 @@ private fun StoryVideoSurface(
     LaunchedEffect(paused) { player.playWhenReady = !paused }
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            space.bitos.app.player.createTexturePlayerView(
+                context = ctx,
+                useController = false,
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                transparentShutter = false,
+            ).apply {
                 this.player = player
             }
         },
         // The player instance is rebuilt when the url changes (next slide);
         // the view must re-attach or the new player renders nowhere.
-        update = { view -> view.player = player },
+        update = { view -> if (view.player !== player) view.player = player },
+        onRelease = { view -> view.player = null },
         modifier = modifier,
     )
 }

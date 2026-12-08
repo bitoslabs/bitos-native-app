@@ -85,8 +85,8 @@ object HexIdentity {
     }
 }
 
-/** Flat-top hexagon clip (BitOS identity motif). */
-class HexShape : Shape {
+/** Flat-top hexagon clip (BitOS identity motif) — singleton to avoid per-recomposition allocation. */
+private object HexShapeSingleton : Shape {
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
@@ -102,6 +102,11 @@ class HexShape : Shape {
     }
 }
 
+/** Returns the shared flat-top hexagon [Shape] singleton. */
+fun HexShape(): Shape = HexShapeSingleton
+
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 /** Hexagonal identicon avatar with an HTTPS profile-picture overlay. The
  * deterministic identicon stays visible while a remote image loads or fails. */
 @Composable
@@ -113,8 +118,21 @@ fun HexAvatar(
     label: String? = null,
     hasLightning: Boolean = false,
 ) {
-    val colors = HexIdentity.identityColors(pubkey)
-    val initials = avatarInitials(label ?: pubkey)
+    val colors = androidx.compose.runtime.remember(pubkey) { HexIdentity.identityColors(pubkey) }
+    val initials = androidx.compose.runtime.remember(label, pubkey) { avatarInitials(label ?: pubkey) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sizePx = with(androidx.compose.ui.platform.LocalDensity.current) { size.dp.roundToPx().coerceAtLeast(1) }
+    val safeUrl = androidx.compose.runtime.remember(imageUrl) { safeProfilePictureUrl(imageUrl) }
+    val imageRequest = androidx.compose.runtime.remember(safeUrl, sizePx, context) {
+        safeUrl?.let { url ->
+            coil.request.ImageRequest.Builder(context)
+                .data(url)
+                .size(sizePx, sizePx)
+                .precision(coil.size.Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+    }
     Box(
         modifier = modifier
             .size(size.dp)
@@ -129,9 +147,9 @@ fun HexAvatar(
             contentAlignment = Alignment.Center,
         ) {
             Text(initials, color = Color.White, fontSize = (size / 3).sp, fontWeight = FontWeight.W700)
-            safeProfilePictureUrl(imageUrl)?.let { url ->
+            imageRequest?.let { req ->
                 AsyncImage(
-                    model = url,
+                    model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(size.dp),
@@ -171,8 +189,21 @@ fun RingHexAvatar(
     imageUrl: String? = null,
     verified: Boolean = false,
 ) {
-    val identity = ring ?: HexIdentity.identityColors(pubkey).start
-    val initials = avatarInitials(label ?: pubkey)
+    val identity = ring ?: androidx.compose.runtime.remember(pubkey) { HexIdentity.identityColors(pubkey).start }
+    val initials = androidx.compose.runtime.remember(label, pubkey) { avatarInitials(label ?: pubkey) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val innerSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { (size - 4).coerceAtLeast(1).dp.roundToPx() }
+    val safeUrl = androidx.compose.runtime.remember(imageUrl) { safeProfilePictureUrl(imageUrl) }
+    val imageRequest = androidx.compose.runtime.remember(safeUrl, innerSizePx, context) {
+        safeUrl?.let { url ->
+            coil.request.ImageRequest.Builder(context)
+                .data(url)
+                .size(innerSizePx, innerSizePx)
+                .precision(coil.size.Precision.INEXACT)
+                .crossfade(false)
+                .build()
+        }
+    }
     Box(
         modifier = modifier
             .size(size.dp)
@@ -187,9 +218,9 @@ fun RingHexAvatar(
                 .background(BitOSColors.surface),
             contentAlignment = Alignment.Center,
         ) {
-            safeProfilePictureUrl(imageUrl)?.let { url ->
+            imageRequest?.let { req ->
                 AsyncImage(
-                    model = url,
+                    model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size((size - 4).dp).clip(HexShape()),
@@ -223,7 +254,7 @@ private fun safeProfilePictureUrl(raw: String?): String? {
 }
 
 private fun avatarInitials(label: String): String {
-    val words = label.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
+    val words = label.trim().split(WHITESPACE_REGEX).filter(String::isNotEmpty)
     return when (words.size) {
         0 -> "?"
         1 -> words.first().take(2).uppercase()

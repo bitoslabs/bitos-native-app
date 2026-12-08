@@ -83,6 +83,7 @@ struct HomeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.scenePhase) private var scenePhase
     /// Like-tick drives sensory feedback (gated by the haptics preference).
     @State private var likeTick = 0
 
@@ -438,6 +439,13 @@ struct HomeView: View {
             .onDisappear {
                 stopPathMonitor()
                 pool.releaseAll()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    pool.resumeVisible()
+                } else {
+                    pool.pauseAll()
+                }
             }
             // Re-tapping Home returns to the head; arrivals merge there.
             .onChange(of: retapTick) { _, tick in

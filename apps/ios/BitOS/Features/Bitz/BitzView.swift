@@ -122,6 +122,7 @@ struct BitzView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SettingsStore.self) private var settings
     @Environment(IdentityStore.self) private var identity
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var pool = PlayerPool()
     @State private var mode: SettingsBitzMode?
@@ -473,6 +474,13 @@ struct BitzView: View {
         .onDisappear {
             stopPathMonitor()
             pool.releaseAll()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                pool.resumeVisible()
+            } else {
+                pool.pauseAll()
+            }
         }
         .task(id: authorPubkey) {
             // Web `/bitz?author=` parity: one REQ for one author over the

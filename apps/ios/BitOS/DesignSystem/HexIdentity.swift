@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import UIKit
 
 /**
  * Hex identity system (unified feature spec §2.5/§4, APP-022): the BitOS
@@ -49,6 +51,109 @@ struct HexShape: Shape {
     }
 }
 
+/// Bounded ImageIO thumbnail cache for hexagonal avatars so scrolling a feed
+/// never re-decodes full-res profile photos or flashes initials on reuse.
+@MainActor
+private enum AvatarImageLoader {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 256
+        c.totalCostLimit = 24 * 1_024 * 1_024
+        return c
+    }()
+    private static var inFlight: [String: Task<UIImage?, Never>] = [:]
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 8 * 1_024 * 1_024, diskCapacity: 64 * 1_024 * 1_024)
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: config)
+    }()
+
+    static func cached(url: URL, pixelSize: Int) -> UIImage? {
+        cache.object(forKey: "\(url.absoluteString)|\(pixelSize)" as NSString)
+    }
+
+    static func load(url: URL, pixelSize: Int) async -> UIImage? {
+        let key = "\(url.absoluteString)|\(pixelSize)"
+        if let hit = cache.object(forKey: key as NSString) { return hit }
+        if let existing = inFlight[key] { return await existing.value }
+        let session = self.session
+        let task = Task.detached(priority: .utility) { () -> UIImage? in
+            do {
+                let (data, response) = try await session.data(from: url)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    return nil
+                }
+                guard data.count <= 8 * 1_024 * 1_024 else { return nil }
+                let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+                guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
+                let thumbOpts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: pixelSize,
+                ]
+                guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else {
+                    return nil
+                }
+                return UIImage(cgImage: cg)
+            } catch {
+                return nil
+            }
+        }
+        inFlight[key] = task
+        let decoded = await task.value
+        inFlight[key] = nil
+        if let decoded {
+            let pixels = decoded.size.width * decoded.scale * decoded.size.height * decoded.scale
+            cache.setObject(decoded, forKey: key as NSString, cost: Int(pixels * 4))
+        }
+        return decoded
+    }
+}
+
+private struct CachedAvatarImage<Placeholder: View>: View {
+    @Environment(\.displayScale) private var displayScale
+    let url: URL
+    let size: CGFloat
+    @ViewBuilder let placeholder: () -> Placeholder
+    @State private var image: UIImage?
+    @State private var loadedKey: String?
+
+    private var pixelBucket: Int {
+        max(64, Int((size * displayScale).rounded(.up)))
+    }
+
+    var body: some View {
+        let key = "\(url.absoluteString)|\(pixelBucket)"
+        let resolved = (loadedKey == key ? image : nil) ?? AvatarImageLoader.cached(url: url, pixelSize: pixelBucket)
+        Group {
+            if let resolved {
+                Image(uiImage: resolved)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: key) {
+            if loadedKey != key {
+                image = nil
+                loadedKey = nil
+            }
+            if let hit = AvatarImageLoader.cached(url: url, pixelSize: pixelBucket) {
+                image = hit
+                loadedKey = key
+                return
+            }
+            let loaded = await AvatarImageLoader.load(url: url, pixelSize: pixelBucket)
+            guard !Task.isCancelled else { return }
+            image = loaded
+            loadedKey = key
+        }
+    }
+}
+
 /// Hexagonal identicon avatar: deterministic gradient + initials, with an
 /// optional remote picture that replaces the fallback once it loads.
 struct HexAvatarView: View {
@@ -82,9 +187,7 @@ struct HexAvatarView: View {
                     endPoint: .bottomTrailing
                 )
                 if let imageURL {
-                    AsyncImage(url: imageURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
+                    CachedAvatarImage(url: imageURL, size: size) {
                         initials
                     }
                 } else {
@@ -134,9 +237,7 @@ struct RingHexAvatarView: View {
             ZStack {
                 BitOSTheme.surface
                 if let imageURL {
-                    AsyncImage(url: imageURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
+                    CachedAvatarImage(url: imageURL, size: inner) {
                         initials
                     }
                     .frame(width: inner, height: inner)
