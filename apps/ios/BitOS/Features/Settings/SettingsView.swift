@@ -162,10 +162,6 @@ struct SettingsView: View {
             Text(spec.label)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(BitOSTheme.textPrimary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(BitOSTheme.textTertiary)
         }
         .padding(.vertical, 2)
     }

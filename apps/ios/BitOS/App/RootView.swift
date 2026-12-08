@@ -251,34 +251,80 @@ struct RootView: View {
             .environment(environment)
             .environment(environment.identityStore)
         }
-        // Prototype `openCreateSheet`: the center ＋ picker — the three
-        // native creation entries (quick MEM arrives with the Bitz hub;
-        // the sheet grows then).
+        // Center ＋ Create picker sheet (BitOS design system: grouped 16pt card,
+        // flat-top HexIcon tiles, hairline borders, clean user-facing copy).
         .sheet(isPresented: $showCreateSheet) {
-            VStack(alignment: .leading, spacing: BitOSTheme.Spacing.base) {
-                Text("Create")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BitOSTheme.textTertiary)
-                createRow(icon: "square.and.pencil", title: "New note",
-                          subtitle: "text · poll · GIF · PoW") {
-                    showCreateSheet = false
-                    showCreateNote = true
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Create")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(BitOSTheme.textPrimary)
+                    Spacer()
+                    Button {
+                        showCreateSheet = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BitOSTheme.textSecondary)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(BitOSTheme.surfaceElevated))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
                 }
-                createRow(icon: "camera.fill", title: "New Bitz",
-                          subtitle: "camera → editor → publish") {
-                    showCreateSheet = false
-                    showCreateBitz = true
+
+                VStack(spacing: 0) {
+                    createRow(
+                        icon: "square.and.pencil",
+                        title: "New note",
+                        subtitle: "Text, polls, photos & GIFs"
+                    ) {
+                        showCreateSheet = false
+                        showCreateNote = true
+                    }
+                    Divider()
+                        .overlay(BitOSTheme.divider)
+                        .padding(.leading, 66)
+                    createRow(
+                        icon: "camera.fill",
+                        title: "New Bitz",
+                        subtitle: "Record or import short video"
+                    ) {
+                        showCreateSheet = false
+                        showCreateBitz = true
+                    }
+                    Divider()
+                        .overlay(BitOSTheme.divider)
+                        .padding(.leading, 66)
+                    createRow(
+                        icon: "film.fill",
+                        title: "New story",
+                        subtitle: "24-hour photo or video update"
+                    ) {
+                        showCreateSheet = false
+                        showStoryComposer = true
+                    }
                 }
-                createRow(icon: "film.fill", title: "New story",
-                          subtitle: "24 h · kind-30315 set") {
-                    showCreateSheet = false
-                    showStoryComposer = true
-                }
-                Spacer(minLength: 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(BitOSTheme.surface.opacity(0.85))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(BitOSTheme.border.opacity(0.45), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, BitOSTheme.Spacing.base)
-            .padding(.top, 12)
-            .presentationDetents([.height(300), .large])
+            .padding(.horizontal, BitOSTheme.Spacing.screen)
+            .padding(.top, 20)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .presentationDetents([.height(292)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(24)
+            .presentationBackground(BitOSTheme.background)
             .preferredColorScheme(BitOSTheme.preferredScheme)
         }
         // Create sheet → New story: the APP-006 story composer (same
@@ -455,34 +501,33 @@ struct RootView: View {
         }
     }
 
-    /// One Create-sheet row (prototype list-row parity).
+    /// One Create-sheet row (BitOS design system: flat-top HexIcon tile,
+    /// full-row hit target, trailing chevron).
     private func createRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(BitOSTheme.accent.opacity(0.14))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: icon)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(BitOSTheme.accent)
-                }
+                HexIcon(
+                    systemName: icon,
+                    size: 40,
+                    background: BitOSTheme.accent.opacity(0.14),
+                    foreground: BitOSTheme.accent
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(BitOSTheme.textPrimary)
                     Text(subtitle)
-                        .font(.caption2)
+                        .font(.system(size: 12))
                         .foregroundStyle(BitOSTheme.textTertiary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(BitOSTheme.textTertiary)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(BitOSTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -711,38 +712,91 @@ fun BitOSApp(
         }
     }
 
-        // Center ＋ picker (prototype `openCreateSheet` parity): the two
-        // native creation entries. Story compose / quick MEM arrive with
-        // their surfaces; the sheet grows then.
+        // Center ＋ Create picker sheet (BitOS design system: grouped 16dp card,
+        // flat-top HexShape icon tiles, hairline borders, clean user-facing copy).
         if (showCreateSheet) {
-            androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showCreateSheet = false }) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-                    Text(
-                        "Create",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BitOSColors.textTertiary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    CreateSheetRow(
-                        icon = AppIcons.Pen,
-                        title = "New note",
-                        subtitle = "text · poll · GIF · PoW",
-                        onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateNote()) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    CreateSheetRow(
-                        icon = AppIcons.Camera,
-                        title = "New Bitz",
-                        subtitle = "camera → editor → publish",
-                        onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateHub) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    CreateSheetRow(
-                        icon = AppIcons.Film,
-                        title = "New story",
-                        subtitle = "24 h · kind-30315 set",
-                        onClick = { showCreateSheet = false; showStoryComposer = true },
-                    )
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showCreateSheet = false },
+                containerColor = BitOSColors.background,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                dragHandle = {
+                    androidx.compose.material3.BottomSheetDefaults.DragHandle(color = BitOSColors.border)
+                },
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Create",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = BitOSColors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(BitOSColors.surfaceElevated)
+                                .clickable(onClickLabel = "Close") { showCreateSheet = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                AppIcons.Close,
+                                contentDescription = "Close",
+                                tint = BitOSColors.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                            .background(BitOSColors.surface.copy(alpha = 0.85f))
+                            .border(
+                                1.dp,
+                                BitOSColors.border.copy(alpha = 0.45f),
+                                androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            ),
+                    ) {
+                        CreateSheetRow(
+                            icon = AppIcons.Pen,
+                            title = "New note",
+                            subtitle = "Text, polls, photos & GIFs",
+                            onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateNote()) },
+                        )
+                        androidx.compose.material3.HorizontalDivider(
+                            modifier = Modifier.padding(start = 66.dp),
+                            thickness = 0.5.dp,
+                            color = BitOSColors.divider,
+                        )
+                        CreateSheetRow(
+                            icon = AppIcons.Camera,
+                            title = "New Bitz",
+                            subtitle = "Record or import short video",
+                            onClick = { showCreateSheet = false; overlayStack.push(ShellOverlay.CreateHub) },
+                        )
+                        androidx.compose.material3.HorizontalDivider(
+                            modifier = Modifier.padding(start = 66.dp),
+                            thickness = 0.5.dp,
+                            color = BitOSColors.divider,
+                        )
+                        CreateSheetRow(
+                            icon = AppIcons.Film,
+                            title = "New story",
+                            subtitle = "24-hour photo or video update",
+                            onClick = { showCreateSheet = false; showStoryComposer = true },
+                        )
+                    }
                 }
             }
         }
@@ -923,7 +977,7 @@ fun BitOSApp(
  * enrichment. Collect that projection inside this destination so profile
  * arrivals recompose Chats, never the shell/navigation tree.
  */
-/** One Create-sheet row (prototype list-row parity): icon plate + labels. */
+/** One Create-sheet row (BitOS design system: flat-top HexShape tile, trailing chevron). */
 @Composable
 private fun CreateSheetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -931,31 +985,42 @@ private fun CreateSheetRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    androidx.compose.material3.Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-        color = BitOSColors.surfaceElevated,
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = title) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .clickable(onClickLabel = title) { onClick() }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(space.bitos.app.ui.components.HexShape())
+                .background(BitOSColors.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(BitOSColors.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = BitOSColors.primary, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = BitOSColors.textPrimary)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = BitOSColors.textTertiary)
-            }
+            Icon(icon, contentDescription = null, tint = BitOSColors.primary, modifier = Modifier.size(18.dp))
         }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = BitOSColors.textPrimary,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = BitOSColors.textTertiary,
+            )
+        }
+        Icon(
+            AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = BitOSColors.textTertiary,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
