@@ -129,6 +129,9 @@ fun TrendingSoundsScreen(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { stopPreview() }
     }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        stopPreview()
+    }
     val rows = androidx.compose.runtime.remember(notes) {
         val now = System.currentTimeMillis()
         val usages = notes.mapNotNull { note ->
@@ -148,21 +151,45 @@ fun TrendingSoundsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BitOSColors.background)
-            .verticalScroll(rememberScrollState())
-            .padding(BitOSSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+            .background(BitOSColors.background),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Sticky subpage top bar (design-system.md §2).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.IconButton(onClick = onClose) {
+                Icon(
+                    AppIcons.Back,
+                    contentDescription = "Back",
+                    tint = BitOSColors.textPrimary,
+                )
+            }
+            space.bitos.app.ui.settings.HexIconTile(
+                icon = AppIcons.MusicNote,
+                tint = androidx.compose.ui.graphics.Color(0xFFFF2D92),
+                size = 30,
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
                 "Trending sounds",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.W700,
+                color = BitOSColors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onClose) {
-                Text("Done", color = BitOSColors.primary, fontWeight = FontWeight.W600)
-            }
         }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(BitOSSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+        ) {
         Text(
             "Most-borrowed ♪ in your feed — ranked with a 3-day half-life.",
             style = MaterialTheme.typography.bodySmall,
@@ -239,6 +266,7 @@ fun TrendingSoundsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

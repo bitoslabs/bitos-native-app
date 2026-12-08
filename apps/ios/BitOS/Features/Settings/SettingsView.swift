@@ -16,9 +16,11 @@ private func installedAppVersion() -> String {
  * are later waves show honest pending rows, never fake controls.
  */
 struct SettingsView: View {
+    var showDoneButton: Bool = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.dismiss) private var dismiss
     @State private var npubCopied = false
     @State private var showSignOutConfirm = false
 
@@ -75,6 +77,14 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showDoneButton {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
     }
 
     private var settingsSchemaVersion: Int {

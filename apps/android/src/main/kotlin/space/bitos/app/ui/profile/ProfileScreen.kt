@@ -104,6 +104,8 @@ fun ProfileScreen(
     privacyPrefs: space.bitos.app.data.settings.PrivacyPrefsStore,
     /** APP-014: opens the zap wallet (local sent ledger + received). */
     onOpenZaps: () -> Unit = {},
+    /** APP-018: opens the shared shell Settings overlay (single source of truth). */
+    onOpenSettings: () -> Unit = {},
     /** Web ProfileBitzGrid parity: opens the author-scoped reels player
      *  at the tapped tile (one shared player, context-aware data). */
     onOpenBitzPlayer: (pubkey: String, noteId: String) -> Unit = { _, _ -> },
@@ -115,23 +117,6 @@ fun ProfileScreen(
      *  to be loaded (global head or Following-filtered). */
     ownAuthorRepository: space.bitos.app.data.feed.AuthorRepository,
 ) {
-    var showSettings by remember { mutableStateOf(false) }
-    if (showSettings) {
-        space.bitos.app.ui.settings.SettingsScreen(
-            identityViewModel,
-            store = settingsStore,
-            feedRepository = feedRepository,
-            relayManager = relayManager,
-            notePublisher = notePublisher,
-            notifications = notifications,
-            algorithmStore = algorithmStore,
-            homeViewModel = homeViewModel,
-            privacyPrefs = privacyPrefs,
-            profileLookup = profileLookup,
-            onBack = { showSettings = false },
-        )
-        return
-    }
     // Signed-out identity entry reuses the shared onboarding flow (method →
     // import/backup → verify) — never a second, divergent import form; the
     // flow drives its own backup/verify gates.
@@ -292,7 +277,7 @@ fun ProfileScreen(
                                 clipboard.setText(AnnotatedString("https://njump.me/" + account.npub))
                                 shareLinkCopied = true
                             }
-                            GlassIconButton(icon = Icons.Outlined.Settings, label = "Settings") { showSettings = true }
+                            GlassIconButton(icon = Icons.Outlined.Settings, label = "Settings") { onOpenSettings() }
                         }
                     }
                     // Avatar band — keeps the hex locked onto the banner edge.
@@ -431,7 +416,7 @@ fun ProfileScreen(
                             entries = menuEntries,
                             onSelect = { id ->
                                 when (id) {
-                                    "settings" -> showSettings = true
+                                    "settings" -> onOpenSettings()
                                     "zap-wallet" -> onOpenZaps()
                                     "copy-link" -> clipboard.setText(AnnotatedString("https://njump.me/" + account.npub))
                                     "copy-npub" -> clipboard.setText(AnnotatedString(account.npub))
@@ -744,7 +729,7 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("You", style = MaterialTheme.typography.headlineMedium)
-                    androidx.compose.material3.IconButton(onClick = { showSettings = true }) {
+                    androidx.compose.material3.IconButton(onClick = { onOpenSettings() }) {
                         androidx.compose.material3.Icon(
                             AppIcons.Settings,
                             contentDescription = "Settings",

@@ -40,7 +40,9 @@ sealed interface ShellOverlay {
     data class MemeSound(val seed: MemeSoundSeed) : ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }
-    data object More : ShellOverlay
+    data object More : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
     data class Settings(val section: String? = null) : ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }

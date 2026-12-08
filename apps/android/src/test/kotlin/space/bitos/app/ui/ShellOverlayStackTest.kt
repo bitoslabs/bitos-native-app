@@ -44,6 +44,9 @@ class ShellOverlayStackTest {
         assertTrue(stack.hidesBottomBar)
 
         stack.replaceTop(ShellOverlay.More)
+        assertTrue(stack.hidesBottomBar)
+
+        stack.replaceTop(ShellOverlay.AuthorProfile("aa".repeat(32)))
         assertFalse(stack.hidesBottomBar)
 
         stack.push(ShellOverlay.CreateNote())

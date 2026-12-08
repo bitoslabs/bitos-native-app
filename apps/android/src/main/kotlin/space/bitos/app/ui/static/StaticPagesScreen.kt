@@ -48,37 +48,45 @@ fun StaticPagesScreen(
             .background(BitOSColors.background)
             ,
     ) {
-        // Page switcher.
+        // Sticky top bar with explicit Back affordance + AppChip switcher (design-system.md §2).
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.md),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("about", "privacy", "terms").forEach { key ->
-                val selected = page == key
-                val label = when (key) {
-                    "privacy" -> "Privacy"
-                    "terms" -> "Terms"
-                    else -> "About"
-                }
-                TextButton(onClick = { page = key }) {
-                    Text(
-                        label,
-                        fontWeight = if (selected) FontWeight.W800 else FontWeight.W600,
-                        color = if (selected) BitOSColors.primary else BitOSColors.textSecondary,
+            androidx.compose.material3.IconButton(onClick = onClose) {
+                androidx.compose.material3.Icon(
+                    space.bitos.app.ui.theme.AppIcons.Back,
+                    contentDescription = "Back",
+                    tint = BitOSColors.textPrimary,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("about", "privacy", "terms").forEach { key ->
+                    val label = when (key) {
+                        "privacy" -> "Privacy"
+                        "terms" -> "Terms"
+                        else -> "About"
+                    }
+                    space.bitos.app.ui.designsystem.AppChip(
+                        text = label,
+                        active = page == key,
+                        onClick = { page = key },
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            space.bitos.app.ui.components.SheetCloseIcon(onClose = onClose)
         }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
 
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = BitOSSpacing.screen)
+                .padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.md)
                 .padding(bottom = BitOSSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(BitOSSpacing.md),
         ) {

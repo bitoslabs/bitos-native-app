@@ -84,7 +84,7 @@ struct ProfileView: View {
                 .environment(identity)
         }
         .sheet(isPresented: $showSettings) {
-                NavigationStack { SettingsView() }
+                NavigationStack { SettingsView(showDoneButton: true) }
                     .environment(environment)
             }
         }

@@ -74,6 +74,16 @@ This also builds the SwiftUI application without signing. It requires a JDK beca
 
 Then open [BitOS.xcodeproj](../../apps/ios/BitOS.xcodeproj), choose the `BitOS` scheme, select an iOS simulator or a signed device, and press **Run**. For terminal-only validation, rerun `make ios-build`.
 
+To build, install, and launch on a simulator without opening Xcode:
+
+```sh
+make ios-devices          # list available iOS simulators
+make run-ios              # build, boot, install, and launch (prompts if several simulators)
+make install-ios-sim      # build, boot, and install without launching
+```
+
+Set `IOS_SIMULATOR=<name or udid>` to target a specific simulator non-interactively. Physical-device installs still use `make install-ios` with `IOS_UDID=<udid>`.
+
 When running on a physical device, configure your own development team and signing in Xcode; never commit signing changes, provisioning profiles, or private keys.
 
 ### iOS Swift warnings

@@ -402,7 +402,31 @@ fun BitOSApp(
                 androidx.activity.compose.BackHandler(enabled = !overlayStack.isEmpty) {
                     popOverlay()
                 }
-                when (val overlay = overlayStack.current) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = overlayStack.current,
+                    transitionSpec = {
+                        val enteringOverlay = targetState != null && initialState == null
+                        val exitingOverlay = targetState == null && initialState != null
+                        val enter = androidx.compose.animation.fadeIn(
+                            androidx.compose.animation.core.tween(180),
+                        ) + androidx.compose.animation.slideInHorizontally(
+                            androidx.compose.animation.core.tween(180),
+                            initialOffsetX = { width ->
+                                when {
+                                    exitingOverlay -> -width / 10
+                                    enteringOverlay -> width / 8
+                                    else -> width / 10
+                                }
+                            },
+                        )
+                        val exit = androidx.compose.animation.fadeOut(
+                            androidx.compose.animation.core.tween(140),
+                        )
+                        androidx.compose.animation.ContentTransform(enter, exit)
+                    },
+                    label = "shell_overlay_transition",
+                ) { overlay ->
+                when (overlay) {
                     is ShellOverlay.StaticPage -> {
                         androidx.compose.runtime.key(overlay) {
                             space.bitos.app.ui.static.StaticPagesScreen(
@@ -672,6 +696,7 @@ fun BitOSApp(
                                     notifications, algorithmStore, homeViewModel, privacyPrefs,
                                     profileLookup = profileLookup, ownAuthorRepository = ownAuthorRepository,
                                     onOpenZaps = { overlayStack.push(ShellOverlay.Zaps) },
+                                    onOpenSettings = { overlayStack.push(ShellOverlay.Settings(null)) },
                                     onOpenBitzPlayer = { author, note ->
                                         overlayStack.push(ShellOverlay.AuthorBitz(author, note))
                                     },
@@ -680,6 +705,7 @@ fun BitOSApp(
                             }
                         }
                     }
+                }
                 }
             }
         }
