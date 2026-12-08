@@ -72,12 +72,24 @@ fun BookmarksScreen(
     Scaffold(
         containerColor = BitOSColors.background,
         topBar = {
-            TopAppBar(
-                title = { Text("Saved", style = MaterialTheme.typography.headlineMedium) },
-                navigationIcon = {
-                    space.bitos.app.ui.components.SheetCloseIcon(onClose = onClose)
-                },
-            )
+            Column {
+                TopAppBar(
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = BitOSColors.background,
+                    ),
+                    title = { Text("Saved", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.W700) },
+                    navigationIcon = {
+                        androidx.compose.material3.IconButton(onClick = onClose) {
+                            Icon(
+                                AppIcons.Back,
+                                contentDescription = "Back",
+                                tint = BitOSColors.textPrimary,
+                            )
+                        }
+                    },
+                )
+                androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+            }
         },
     ) { padding ->
         Box(
@@ -89,7 +101,11 @@ fun BookmarksScreen(
             when {
                 state.bookmarkedIds.isEmpty() -> BookmarksEmpty()
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.bookmarkedNotes, key = { it.id }) { note ->
+                    items(
+                        state.bookmarkedNotes,
+                        key = { it.id },
+                        contentType = { "saved_note" },
+                    ) { note ->
                         SavedRow(
                             note = note,
                             state = state,
@@ -100,7 +116,7 @@ fun BookmarksScreen(
                     // Saved ids whose notes are still loading from relays.
                     val missing = state.bookmarkedIds.size - state.bookmarkedNotes.size
                     if (missing > 0) {
-                        item(key = "saved-pending") {
+                        item(key = "saved-pending", contentType = "saved_pending") {
                             Row(
                                 Modifier.fillMaxWidth().padding(BitOSSpacing.md),
                                 horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),

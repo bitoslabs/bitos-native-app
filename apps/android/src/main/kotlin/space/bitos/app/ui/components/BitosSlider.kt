@@ -47,6 +47,8 @@ fun BitosSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    activeColor: androidx.compose.ui.graphics.Color = BitOSColors.primary,
+    inactiveColor: androidx.compose.ui.graphics.Color = BitOSColors.surfaceElevated,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     // Pointer-input coroutines outlive recomposition while the finger stays
@@ -57,14 +59,14 @@ fun BitosSlider(
     val current = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((current - valueRange.start) / span).coerceIn(0f, 1f)
-    val railColor = if (enabled) BitOSColors.surfaceElevated else BitOSColors.textTertiary.copy(alpha = 0.35f)
-    val activeColor = if (enabled) BitOSColors.primary else BitOSColors.textTertiary.copy(alpha = 0.5f)
+    val railColor = if (enabled) inactiveColor else BitOSColors.textTertiary.copy(alpha = 0.35f)
+    val fillColor = if (enabled) activeColor else BitOSColors.textTertiary.copy(alpha = 0.5f)
     fun valueAt(x: Float, width: Int): Float =
         valueRange.start + span * (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 36.dp)
             .semantics { contentDescription = "Slider" }
             .pointerInput(valueRange, enabled) {
                 if (enabled) {
@@ -89,27 +91,31 @@ fun BitosSlider(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // The rail is visually 40dp high. Do not fill the sheet's available
+        // The rail is visually 36dp high. Do not fill the sheet's available
         // height here: a slider lives inside rows and must never expand them.
-        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(36.dp)) {
             val railHeight = 5.dp.toPx()
-            val thumbRadius = 7.dp.toPx()
+            val thumbRadius = 9.dp.toPx()
+            val innerRadius = 6.dp.toPx()
             val centerY = size.height / 2f
-            val thumbX = size.width * fraction
+            val trackStart = thumbRadius
+            val trackWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
+            val thumbX = trackStart + trackWidth * fraction
             val railTop = centerY - railHeight / 2f
             drawRoundRect(
                 color = railColor,
-                topLeft = Offset(0f, railTop),
-                size = Size(size.width, railHeight),
+                topLeft = Offset(trackStart, railTop),
+                size = Size(trackWidth, railHeight),
                 cornerRadius = CornerRadius(railHeight / 2f),
             )
             drawRoundRect(
-                color = activeColor,
-                topLeft = Offset(0f, railTop),
-                size = Size(thumbX, railHeight),
+                color = fillColor,
+                topLeft = Offset(trackStart, railTop),
+                size = Size((thumbX - trackStart).coerceAtLeast(0f), railHeight),
                 cornerRadius = CornerRadius(railHeight / 2f),
             )
-            drawCircle(activeColor, radius = thumbRadius, center = Offset(thumbX, centerY))
+            drawCircle(fillColor, radius = thumbRadius, center = Offset(thumbX, centerY))
+            drawCircle(androidx.compose.ui.graphics.Color.White, radius = innerRadius, center = Offset(thumbX, centerY))
         }
     }
 }

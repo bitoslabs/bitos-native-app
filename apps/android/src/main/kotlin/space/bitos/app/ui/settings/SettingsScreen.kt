@@ -654,14 +654,9 @@ private fun AlgorithmDetail(
                         )
                     }
                     if (preset == space.bitos.core.feed.AlgorithmPresetId.CUSTOM) {
-                        Text(
-                            "Custom",
-                            fontSize = 13.sp, fontWeight = FontWeight.W700,
-                            color = BitOSColors.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(BitOSColors.accent.copy(alpha = 0.15f))
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        space.bitos.app.ui.designsystem.AppChip(
+                            text = "Custom",
+                            active = true,
                         )
                     }
                 }
@@ -670,13 +665,22 @@ private fun AlgorithmDetail(
 
         DetailCard("Signals") {
             MixBar(setting)
-            for (signal in space.bitos.core.feed.AlgorithmSignal.entries) {
+            val signals = space.bitos.core.feed.AlgorithmSignal.entries
+            val totalWeight = setting.signals.values.filter { it.enabled && it.weight > 0 }.sumOf { it.weight }
+            signals.forEachIndexed { index, signal ->
                 SignalRow(
                     signal = signal,
                     config = setting.signals[signal] ?: space.bitos.core.feed.SignalSetting(false, 0.0),
-                    totalWeight = setting.signals.values.filter { it.enabled && it.weight > 0 }.sumOf { it.weight },
+                    totalWeight = totalWeight,
                     onChange = { enabled, weight -> algorithmStore.setSignal(surface, signal, enabled, weight) },
                 )
+                if (index < signals.lastIndex) {
+                    androidx.compose.material3.HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = BitOSColors.divider.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
             }
         }
         Footnote("Weights re-balance live — turning a signal off instantly re-normalizes the mix. Topics & Web-of-trust contribute once their data feeds land (W2).")
@@ -697,8 +701,8 @@ private fun MixBar(setting: space.bitos.core.feed.SurfaceSetting) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(10.dp)
-            .padding(horizontal = 12.dp, vertical = 0.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)
+            .height(8.dp)
             .clip(RoundedCornerShape(99.dp)),
     ) {
         for ((signal, config) in active) {
@@ -729,31 +733,37 @@ private fun SignalRow(
     totalWeight: Double,
     onChange: (Boolean, Double) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+    val tint = signalColor(signal)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(signalColor(signal)))
-            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tint))
+            Spacer(Modifier.width(10.dp))
             Text(
                 signal.name.lowercase().replaceFirstChar { it.uppercase() },
-                fontSize = 14.sp, color = if (config.enabled) BitOSColors.textPrimary else BitOSColors.textTertiary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.W500,
+                color = if (config.enabled) BitOSColors.textPrimary else BitOSColors.textTertiary,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 if (config.enabled && totalWeight > 0) "${(config.weight / totalWeight * 100).toInt()}%" else "—",
-                fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = BitOSColors.textSecondary,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = BitOSColors.textSecondary,
             )
-            Switch(
+            Spacer(Modifier.width(12.dp))
+            space.bitos.app.ui.designsystem.AppSwitch(
                 checked = config.enabled,
                 onCheckedChange = { onChange(it, config.weight) },
-                colors = SwitchDefaults.colors(checkedTrackColor = BitOSColors.primary),
             )
         }
         if (config.enabled) {
-            androidx.compose.material3.Slider(
+            space.bitos.app.ui.components.BitosSlider(
                 value = config.weight.toFloat(),
                 onValueChange = { onChange(true, it.toDouble()) },
                 valueRange = 0.05f..1f,
-                steps = 18,
+                activeColor = tint,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
     }
@@ -1681,17 +1691,10 @@ private fun PrefRow(label: String, value: Boolean, enabled: Boolean = true, onCh
             color = if (enabled) BitOSColors.textPrimary else BitOSColors.textTertiary,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
         )
-        Switch(
+        space.bitos.app.ui.designsystem.AppSwitch(
             checked = value,
             onCheckedChange = onChange,
             enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = BitOSColors.onPrimary,
-                checkedTrackColor = BitOSColors.primary,
-                uncheckedThumbColor = BitOSColors.textSecondary,
-                uncheckedTrackColor = BitOSColors.surfaceElevated,
-                uncheckedBorderColor = BitOSColors.border,
-            ),
         )
     }
 }

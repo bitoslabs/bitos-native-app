@@ -159,7 +159,7 @@ fun VideoPreviewScreen(
                             color = Color(0xB3F8F8FF),
                         )
                         Text("Start", style = MaterialTheme.typography.labelSmall, color = Color(0x80F8F8FF))
-                        Slider(
+                        space.bitos.app.ui.components.BitosSlider(
                             value = trimStartMs.toFloat(),
                             onValueChange = { value ->
                                 trimStartMs = value.toLong().coerceIn(0, trimEndMs - 500)
@@ -170,7 +170,7 @@ fun VideoPreviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text("End", style = MaterialTheme.typography.labelSmall, color = Color(0x80F8F8FF))
-                        Slider(
+                        space.bitos.app.ui.components.BitosSlider(
                             value = trimEndMs.toFloat(),
                             onValueChange = { value ->
                                 trimEndMs = value.toLong().coerceIn(trimStartMs + 500, durationMs)

@@ -1839,21 +1839,18 @@ private fun VideoControlsRow(
         IconButton(onClick = onBack10, modifier = Modifier.size(32.dp)) {
             Icon(AppIcons.Back10, contentDescription = "Seek 10 seconds back", tint = Color.White, modifier = Modifier.size(18.dp))
         }
-        Slider(
+        space.bitos.app.ui.components.BitosSlider(
             value = fraction,
             onValueChange = { fraction ->
                 if (durationMs > 0) onScrub((fraction * durationMs).toLong())
             },
+            valueRange = 0f..1f,
             enabled = durationMs > 0,
-            colors = androidx.compose.material3.SliderDefaults.colors(
-                thumbColor = BitOSColors.primary,
-                activeTrackColor = BitOSColors.primary,
-                inactiveTrackColor = Color(0x66FFFFFF),
-            ),
+            activeColor = BitOSColors.primary,
+            inactiveColor = Color(0x66FFFFFF),
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 6.dp)
-                .height(24.dp)
                 .semantics { contentDescription = "Video position" },
         )
         IconButton(onClick = onForward10, modifier = Modifier.size(32.dp)) {

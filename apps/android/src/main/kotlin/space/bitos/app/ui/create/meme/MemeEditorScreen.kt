@@ -5787,7 +5787,7 @@ private fun SoundPanelContent(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
                             Text("Mute", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
+                            space.bitos.app.ui.designsystem.AppSwitch(
                                 checked = soundtrack.volume <= 0f,
                                 onCheckedChange = { mute -> onSoundVolume(if (mute) 0f else 1f) },
                             )
@@ -5800,7 +5800,7 @@ private fun SoundPanelContent(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
                             Text("Loop to fill", style = MaterialTheme.typography.bodyMedium)
-                            Switch(
+                            space.bitos.app.ui.designsystem.AppSwitch(
                                 checked = soundtrack.loop,
                                 onCheckedChange = onSoundLoop,
                             )
@@ -7891,7 +7891,7 @@ private fun TextSheet(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Shadow", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = overlay.shadow, onCheckedChange = onShadow)
+                space.bitos.app.ui.designsystem.AppSwitch(checked = overlay.shadow, onCheckedChange = onShadow)
             }
             // Motion fx (MST-044, web fx options) — own scrollable row.
             Row(
@@ -8384,7 +8384,7 @@ private fun MemePostFlowScreen(
                             subtitle = "viewers can zap this post — off hides the zap action (advisory tag)",
                             modifier = Modifier.weight(1f),
                         )
-                        Switch(checked = allowZaps, onCheckedChange = { value -> update { it.copy(allowZaps = value) } })
+                        space.bitos.app.ui.designsystem.AppSwitch(checked = allowZaps, onCheckedChange = { value -> update { it.copy(allowZaps = value) } })
                     }
                     HorizontalDivider(color = BitOSColors.border)
                     Row(
@@ -8399,7 +8399,7 @@ private fun MemePostFlowScreen(
                         )
                         // Off is exactly "Nostr only" (bitz/all-reserved) —
                         // the switch and the license chips stay in sync.
-                        Switch(
+                        space.bitos.app.ui.designsystem.AppSwitch(
                             checked = license != "bitz/all-reserved",
                             onCheckedChange = { allow ->
                                 if (allow) {
@@ -8423,7 +8423,7 @@ private fun MemePostFlowScreen(
                             subtitle = "gate the post behind a visible warning",
                             modifier = Modifier.weight(1f),
                         )
-                        Switch(checked = cwOn, onCheckedChange = { value -> update { it.copy(cwOn = value) } })
+                        space.bitos.app.ui.designsystem.AppSwitch(checked = cwOn, onCheckedChange = { value -> update { it.copy(cwOn = value) } })
                     }
                     HorizontalDivider(color = BitOSColors.border)
                     // MST post-details PoW (NIP-13): the RANK UI reuses the
@@ -10278,7 +10278,7 @@ private fun VolumeSheetContent(
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
             Text("Mute", style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = value <= 0f, onCheckedChange = { mute -> value = if (mute) 0f else 1f })
+            space.bitos.app.ui.designsystem.AppSwitch(checked = value <= 0f, onCheckedChange = { mute -> value = if (mute) 0f else 1f })
             Spacer(Modifier.weight(1f))
             Text(
                 if (value <= 0f) "muted" else "${"%.2f".format(value)}×",

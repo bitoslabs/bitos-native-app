@@ -16,13 +16,21 @@ sealed interface ShellOverlay {
     /** Whether the bottom tab bar must stay hidden while this overlay is on top. */
     val hidesBottomBar: Boolean get() = false
 
-    data class StaticPage(val page: String) : ShellOverlay
-    data object Zaps : ShellOverlay
+    data class StaticPage(val page: String) : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
+    data object Zaps : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
     data class CreateNote(val seedTags: List<List<String>> = emptyList()) : ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }
-    data object TrendingSounds : ShellOverlay
-    data object Bookmarks : ShellOverlay
+    data object TrendingSounds : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
+    data object Bookmarks : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
     data object CreateHub : ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }
@@ -33,8 +41,12 @@ sealed interface ShellOverlay {
         override val hidesBottomBar: Boolean = true
     }
     data object More : ShellOverlay
-    data class Settings(val section: String? = null) : ShellOverlay
-    data class AuthorBitz(val authorPubkey: String, val initialNoteId: String) : ShellOverlay
+    data class Settings(val section: String? = null) : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
+    data class AuthorBitz(val authorPubkey: String, val initialNoteId: String) : ShellOverlay {
+        override val hidesBottomBar: Boolean = true
+    }
     data class AuthorProfile(val pubkey: String) : ShellOverlay
 }
 

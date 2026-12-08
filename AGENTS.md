@@ -35,4 +35,11 @@ These rules apply to the entire repository.
 - Every background job must be durable, idempotent, cancellable and recoverable.
 - Update the relevant architecture and flow document in the same change.
 
+## Design system and UX-UI
+
+- Follow `docs/engineering/design-system.md` for all Android Compose and iOS SwiftUI surfaces.
+- Use BitOS design-system controls (`AppChip`, `AppSwitch`, `BitosSlider`, `AppButton`, `AppCard`, `HexShape`, `HexIconTile`) instead of raw Material 3 `Slider`, unstyled `Switch`, or hand-rolled pill chips.
+- Every pushed detail/settings screen must have a sticky top bar with an explicit Back/Done affordance and hide the bottom tab dock (`ShellOverlay.hidesBottomBar`).
+- Keep feed/list scrolling smooth: stable keys + `contentType`, narrow state slices, `TextureView` for Compose video, cached ImageIO/Coil images, and no per-frame GPU blur on scrolling items.
+
 Read `docs/engineering/` and `docs/product/` before implementing features.

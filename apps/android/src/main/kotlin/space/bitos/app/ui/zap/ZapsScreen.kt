@@ -62,7 +62,7 @@ fun ZapsScreen(
     onClose: () -> Unit,
 ) {
     val identity by identityViewModel.state.collectAsStateWithLifecycle()
-    val feedState by homeViewModel.state.collectAsStateWithLifecycle()
+    val feedProfiles by homeViewModel.feedProfiles.collectAsStateWithLifecycle()
     val notificationsState by notifications.state.collectAsStateWithLifecycle()
     val sent = remember { sentZaps.load() }
     var tab by remember { mutableIntStateOf(0) }
@@ -89,14 +89,43 @@ fun ZapsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(BitOSColors.background)
-            .padding(horizontal = BitOSSpacing.screen),
+            .background(BitOSColors.background),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Zap wallet", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.weight(1f))
-            space.bitos.app.ui.components.SheetCloseIcon(onClose = onClose)
+        // Sticky subpage navigation bar (design-system.md §2).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.IconButton(onClick = onClose) {
+                androidx.compose.material3.Icon(
+                    space.bitos.app.ui.theme.AppIcons.Back,
+                    contentDescription = "Back",
+                    tint = BitOSColors.textPrimary,
+                )
+            }
+            space.bitos.app.ui.settings.HexIconTile(
+                icon = space.bitos.app.ui.theme.AppIcons.Zap,
+                tint = BitOSColors.zap,
+                size = 30,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Zap wallet",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.W700,
+                color = BitOSColors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
         }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = BitOSSpacing.screen),
+        ) {
         if (identity.account == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -107,21 +136,22 @@ fun ZapsScreen(
             }
             return@Column
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm), modifier = Modifier.padding(vertical = BitOSSpacing.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm), modifier = Modifier.padding(top = BitOSSpacing.md, bottom = BitOSSpacing.sm)) {
             StatTile("Received", ZapFormat.sats(totals.receivedSats), emphasized = true, modifier = Modifier.weight(1f))
             StatTile("Sent", ZapFormat.sats(totals.sentSats), modifier = Modifier.weight(1f))
             StatTile("Avg", ZapFormat.sats(totals.averageSats), modifier = Modifier.weight(1f))
             StatTile("Net", ZapFormat.sats(totals.netSats), modifier = Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.md)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+            modifier = Modifier.padding(vertical = BitOSSpacing.xs),
+        ) {
             listOf("All", "Received", "Sent").forEachIndexed { index, label ->
-                TextButton(onClick = { tab = index }) {
-                    Text(
-                        label,
-                        fontWeight = if (tab == index) FontWeight.W800 else FontWeight.W600,
-                        color = if (tab == index) BitOSColors.primary else BitOSColors.textSecondary,
-                    )
-                }
+                space.bitos.app.ui.designsystem.AppChip(
+                    text = label,
+                    active = tab == index,
+                    onClick = { tab = index },
+                )
             }
         }
         if (filtered.isEmpty()) {
@@ -137,10 +167,15 @@ fun ZapsScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = BitOSSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
             ) {
-                items(filtered, key = { "${it.direction}-${it.createdAt}-${it.peerPubkey}-${it.sats}" }) { entry ->
-                    ZapRow(entry, feedState.profiles[entry.peerPubkey])
+                items(
+                    filtered,
+                    key = { "${it.direction}-${it.createdAt}-${it.peerPubkey}-${it.sats}" },
+                    contentType = { "zap_row" },
+                ) { entry ->
+                    ZapRow(entry, feedProfiles[entry.peerPubkey])
                 }
             }
+        }
         }
     }
 }

@@ -110,13 +110,12 @@ fun PowDifficultySelector(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Slider(
+        BitosSlider(
             value = target.toFloat(),
-            onValueChange = { onTargetChange(it.toInt()) },
+            onValueChange = { onTargetChange(kotlin.math.round(it).toInt().coerceIn(0, MAX_DIFFICULTY)) },
             valueRange = 0f..MAX_DIFFICULTY.toFloat(),
-            steps = MAX_DIFFICULTY - 1,
             enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "Proof of work difficulty $target bits" },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Proof of work difficulty $target bits" },
         )
         // Segmented hash visualization of the selected difficulty.
         Row(

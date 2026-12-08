@@ -366,7 +366,7 @@ private fun AmountStep(
                             color = BitOSColors.textSecondary,
                         )
                     }
-                    Switch(checked = anonymous, onCheckedChange = onAnonymous)
+                    space.bitos.app.ui.designsystem.AppSwitch(checked = anonymous, onCheckedChange = onAnonymous)
                 }
             }
         } else {

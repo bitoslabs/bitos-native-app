@@ -41,6 +41,9 @@ class ShellOverlayStackTest {
         stack.replaceTop(ShellOverlay.TrendingSounds)
         assertEquals(1, stack.size)
         assertEquals(ShellOverlay.TrendingSounds, stack.current)
+        assertTrue(stack.hidesBottomBar)
+
+        stack.replaceTop(ShellOverlay.More)
         assertFalse(stack.hidesBottomBar)
 
         stack.push(ShellOverlay.CreateNote())
