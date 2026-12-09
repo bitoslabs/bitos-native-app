@@ -55,6 +55,8 @@ import space.bitos.app.data.feed.SearchScope
 import space.bitos.app.ui.components.PubkeyAvatar
 import space.bitos.app.ui.components.formatTimeAgo
 import space.bitos.app.ui.components.shortPubkey
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics
 import space.bitos.app.ui.feed.PosterImage
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
@@ -123,6 +125,8 @@ fun DiscoverScreen(
     }
 
     Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
+        AdaptiveContentFrame(maxWidth = 820.dp, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
         // Compact = the design system's 48 dp medium ladder (§2.6) — the
         // 56 dp default read as an oversized search bar. The clear glyph
         // shrinks below the 48 dp minimum to fit the medium row.
@@ -199,6 +203,8 @@ fun DiscoverScreen(
                 onOpenExternalLink = onOpenExternalLink,
             )
         }
+        }
+        }
     }
 
     // UX-010: author profile sheet (sheet → "View full profile" → in-app page).
@@ -261,10 +267,13 @@ private fun DiscoverHome(
     }
     // Explore Bitz = the standard media kinds (NIP-68/71) already riding
     // the shared Home+Bitz window; sensitive tiles stay out of previews.
-    val bitzTiles = remember(homeState.notes, sensitiveShowByDefault) {
+    val layoutMetrics = LocalBitOSLayoutMetrics.current
+    val mosaicColumns = layoutMetrics.gridColumns.coerceAtLeast(MOSAIC_COLUMNS)
+    val mosaicTileCap = (mosaicColumns * 3).coerceAtLeast(MOSAIC_TILES)
+    val bitzTiles = remember(homeState.notes, sensitiveShowByDefault, mosaicTileCap) {
         homeState.notes
             .filter { it.video != null && (sensitiveShowByDefault || !it.contentWarning) }
-            .take(MOSAIC_TILES)
+            .take(mosaicTileCap)
     }
 
     LazyColumn(
@@ -576,8 +585,9 @@ private fun BitzMosaic(
     tallies: Map<String, NoteTally>,
     onOpen: (authorPubkey: String, noteId: String) -> Unit,
 ) {
+    val columns = LocalBitOSLayoutMetrics.current.gridColumns.coerceAtLeast(MOSAIC_COLUMNS)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        tiles.chunked(MOSAIC_COLUMNS).forEach { rowNotes ->
+        tiles.chunked(columns).forEach { rowNotes ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -633,7 +643,7 @@ private fun BitzMosaic(
                     }
                 }
                 // Partial last row keeps the grid's column rhythm.
-                repeat(MOSAIC_COLUMNS - rowNotes.size) { Spacer(Modifier.weight(1f)) }
+                repeat(columns - rowNotes.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

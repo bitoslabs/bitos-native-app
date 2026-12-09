@@ -124,7 +124,9 @@ import space.bitos.app.ui.feed.ZapContent
 import space.bitos.app.ui.feed.CommentContent
 import space.bitos.app.ui.profile.AuthorProfileContent
 import space.bitos.app.ui.theme.AppIcons
+import space.bitos.app.ui.designsystem.AdaptiveVideoTheaterFrame
 import space.bitos.app.ui.designsystem.AppSkeletonTile
+import space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
 import space.bitos.app.ui.components.formatTimeAgo
@@ -676,6 +678,7 @@ fun BitzScreen(
                 )
                 else -> VerticalPager(state = pagerState) { page ->
                     val note = playerNotes[page]
+                    AdaptiveVideoTheaterFrame {
                     BitzVideoPage(
                         note = note,
                         state = state,
@@ -722,6 +725,7 @@ fun BitzScreen(
                         onMuteToggle = { viewModel.toggleMute(note.pubkey) },
                         onReport = { reason -> viewModel.report(note, reason) },
                     )
+                    }
                 }
             }
             BitzAuthorBar(
@@ -774,6 +778,7 @@ fun BitzScreen(
                     )
                     else -> VerticalPager(state = pagerState) { page ->
                         val note = playerNotes[page]
+                        AdaptiveVideoTheaterFrame {
                         BitzVideoPage(
                             note = note,
                             state = state,
@@ -812,6 +817,7 @@ fun BitzScreen(
                             onMuteToggle = { viewModel.toggleMute(note.pubkey) },
                             onReport = { reason -> viewModel.report(note, reason) },
                         )
+                        }
                     }
                 }
             }
@@ -1127,10 +1133,11 @@ private fun ExploreGrid(
                 )
             },
     ) {
+        val gridColumns = LocalBitOSLayoutMetrics.current.gridColumns
         // Flutter RefreshIndicator parity — the grid always claims pulls.
         PullToRefreshBox(isRefreshing = state.isLoading, onRefresh = onRefresh) {
         LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
+        columns = GridCells.Fixed(gridColumns),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
         // Flutter bitz grid: padding (10, 76, 10, 16), 4 dp gutters.
@@ -2209,7 +2216,7 @@ private fun BitzSearchOverlay(
                         )
                     }
                     else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Fixed(LocalBitOSLayoutMetrics.current.gridColumns),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),

@@ -21,8 +21,10 @@ struct SettingsView: View {
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
     @State private var npubCopied = false
     @State private var showSignOutConfirm = false
+    @State private var selectedSection: String = "algorithm"
 
     /// Native presentation spec keyed by the shared section keys (icons and
     /// tints stay native; ordering/grouping comes from business-core).
@@ -48,33 +50,17 @@ struct SettingsView: View {
     ]
 
     var body: some View {
-        List {
-            accountHero
-            sectionGroup("PREFERENCES", group: "PREFERENCES")
-            sectionGroup("CONTENT", group: "CONTENT")
-            sectionGroup("SUPPORT", group: "SUPPORT")
-            signOutSection
-            Section {
-                // Official wordmark (light/dark asset variants) above the
-                // version line.
-                Image("Wordmark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 16)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-                Text("BitOS \(installedAppVersion())")
-                    .font(.system(size: 11))
-                    .foregroundStyle(BitOSTheme.textTertiary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+        Group {
+            if layoutMetrics.isDualPane {
+                dualPaneBody
+            } else {
+                singlePaneList
+                    .navigationDestination(for: String.self) { key in
+                        SettingsSectionView(sectionKey: key)
+                    }
             }
         }
-        .scrollContentBackground(.hidden)
         .background(BitOSTheme.background)
-        .navigationDestination(for: String.self) { key in
-            SettingsSectionView(sectionKey: key)
-        }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -87,38 +73,137 @@ struct SettingsView: View {
         }
     }
 
+    private var singlePaneList: some View {
+        List {
+            accountHero(dualPane: false)
+            sectionGroup("PREFERENCES", group: "PREFERENCES", dualPane: false)
+            sectionGroup("CONTENT", group: "CONTENT", dualPane: false)
+            sectionGroup("SUPPORT", group: "SUPPORT", dualPane: false)
+            signOutSection
+            versionFooterSection
+        }
+        .scrollContentBackground(.hidden)
+        .background(BitOSTheme.background)
+    }
+
+    private var dualPaneBody: some View {
+        HStack(spacing: 0) {
+            List {
+                accountHero(dualPane: true)
+                sectionGroup("PREFERENCES", group: "PREFERENCES", dualPane: true)
+                sectionGroup("CONTENT", group: "CONTENT", dualPane: true)
+                sectionGroup("SUPPORT", group: "SUPPORT", dualPane: true)
+                signOutSection
+                versionFooterSection
+            }
+            .scrollContentBackground(.hidden)
+            .background(BitOSTheme.background)
+            .frame(width: BitOSLayoutMetrics.settingsMasterWidth)
+
+            Rectangle()
+                .fill(BitOSTheme.divider)
+                .frame(width: 0.5)
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    if let spec = Self.specs[selectedSection] {
+                        HexIcon(
+                            systemName: spec.icon,
+                            size: 32,
+                            background: spec.tint.opacity(0.15),
+                            foreground: spec.tint
+                        )
+                    }
+                    Text(SettingsSectionView.title(for: selectedSection))
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(BitOSTheme.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(BitOSTheme.surface.opacity(0.6))
+
+                Rectangle()
+                    .fill(BitOSTheme.divider)
+                    .frame(height: 0.5)
+
+                SettingsSectionView(sectionKey: selectedSection)
+                    .id(selectedSection)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(BitOSTheme.background)
+        }
+    }
+
+    private var versionFooterSection: some View {
+        Section {
+            // Official wordmark (light/dark asset variants) above the
+            // version line.
+            Image("Wordmark")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 16)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+            Text("BitOS \(installedAppVersion())")
+                .font(.system(size: 11))
+                .foregroundStyle(BitOSTheme.textTertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+        }
+    }
+
     private var settingsSchemaVersion: Int {
         Int(BusinessCoreBridge().settingsSchemaVersion())
     }
 
     // MARK: - Account hero (web hero group parity)
 
-    private var accountHero: some View {
+    private func accountHero(dualPane: Bool) -> some View {
         Section {
             if let account = identity.account {
                 let profile = environment.feedStore.profiles[account.pubkeyHex]
-                NavigationLink(value: "account") {
-                    HStack(spacing: BitOSTheme.Spacing.md) {
-                        PubkeyAvatarView(
-                            pubkey: account.pubkeyHex,
-                            size: 50,
-                            picture: profile?.picture,
-                            label: profile?.bestDisplayName,
-                            hasLightning: !(profile?.lud16?.isEmpty ?? true)
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(profile?.bestDisplayName.isEmpty == false ? profile!.bestDisplayName : "Your account")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(BitOSTheme.textPrimary)
-                                .lineLimit(1)
-                            Text(settings.shortNpub(account.npub))
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(BitOSTheme.textSecondary)
-                        }
+                let rowContent = HStack(spacing: BitOSTheme.Spacing.md) {
+                    PubkeyAvatarView(
+                        pubkey: account.pubkeyHex,
+                        size: 50,
+                        picture: profile?.picture,
+                        label: profile?.bestDisplayName,
+                        hasLightning: !(profile?.lud16?.isEmpty ?? true)
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(profile?.bestDisplayName.isEmpty == false ? profile!.bestDisplayName : "Your account")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(BitOSTheme.textPrimary)
+                            .lineLimit(1)
+                        Text(settings.shortNpub(account.npub))
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(BitOSTheme.textSecondary)
                     }
-                    .padding(.vertical, 4)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+
+                if dualPane {
+                    Button {
+                        selectedSection = "account"
+                    } label: {
+                        rowContent
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(
+                        selectedSection == "account"
+                            ? BitOSTheme.accent.opacity(0.14)
+                            : BitOSTheme.surface
+                    )
+                } else {
+                    NavigationLink(value: "account") {
+                        rowContent
+                    }
+                    .buttonStyle(.plain)
+                }
             } else {
                 VStack(spacing: 8) {
                     Text("No account")
@@ -136,14 +221,29 @@ struct SettingsView: View {
 
     // MARK: - Grouped section rows (shared catalog ordering)
 
-    private func sectionGroup(_ title: String, group: String) -> some View {
+    private func sectionGroup(_ title: String, group: String, dualPane: Bool) -> some View {
         Section {
             ForEach(settings.sections.filter { $0.group == group }, id: \.key) { section in
                 if let spec = Self.specs[section.key] {
-                    NavigationLink(value: section.key) {
-                        sectionRow(spec)
+                    if dualPane {
+                        let isSelected = selectedSection == section.key
+                        Button {
+                            selectedSection = section.key
+                        } label: {
+                            sectionRow(spec, isSelected: isSelected)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(
+                            isSelected ? BitOSTheme.accent.opacity(0.14) : BitOSTheme.surface
+                        )
+                    } else {
+                        NavigationLink(value: section.key) {
+                            sectionRow(spec, isSelected: false)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         } header: {
@@ -151,7 +251,7 @@ struct SettingsView: View {
         }
     }
 
-    private func sectionRow(_ spec: SectionSpec) -> some View {
+    private func sectionRow(_ spec: SectionSpec, isSelected: Bool) -> some View {
         HStack(spacing: 12) {
             HexIcon(
                 systemName: spec.icon,
@@ -160,8 +260,8 @@ struct SettingsView: View {
                 foreground: spec.tint
             )
             Text(spec.label)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(BitOSTheme.textPrimary)
+                .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? BitOSTheme.accent : BitOSTheme.textPrimary)
         }
         .padding(.vertical, 2)
     }

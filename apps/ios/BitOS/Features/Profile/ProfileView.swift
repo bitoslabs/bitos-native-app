@@ -45,6 +45,7 @@ struct ProfileView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
     var onOpenMore: () -> Void = {}
 
     init(store: IdentityStore, onOpenMore: @escaping () -> Void = {}) {
@@ -56,9 +57,12 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 if let account = store.account {
-                    // The signed-in profile owns the full scroll width so the
-                    // cover reaches the screen edges like the legacy hero.
+                    // The signed-in profile owns the full scroll width on
+                    // compact and centers to a readable column on medium/expanded.
                     accountPanel(account)
+                        .adaptiveReadableWidth(
+                            maxWidth: layoutMetrics.layoutClass == .expanded ? 760 : BitOSLayoutMetrics.defaultReadableMaxWidth
+                        )
                 } else {
                     // ID-004 browse-first: one explainer card, and identity
                     // creation/import reuses the shared onboarding flow
@@ -68,6 +72,7 @@ struct ProfileView: View {
                         signedOutPanel
                     }
                     .padding(BitOSTheme.Spacing.screen)
+                    .adaptiveReadableWidth()
                 }
             }
             .background(BitOSTheme.background)
@@ -124,9 +129,21 @@ struct ProfileView: View {
                 .environment(environment)
                 .presentationDetents([.medium, .large])
             }
-            .sheet(isPresented: $showSettings) {
+            .sheet(isPresented: Binding(
+                get: { showSettings && !layoutMetrics.isDualPane },
+                set: { if !$0 { showSettings = false } }
+            )) {
                 NavigationStack { SettingsView(showDoneButton: true) }
                     .environment(environment)
+                    .environment(\.bitosLayoutMetrics, layoutMetrics)
+            }
+            .fullScreenCover(isPresented: Binding(
+                get: { showSettings && layoutMetrics.isDualPane },
+                set: { if !$0 { showSettings = false } }
+            )) {
+                NavigationStack { SettingsView(showDoneButton: true) }
+                    .environment(environment)
+                    .environment(\.bitosLayoutMetrics, layoutMetrics)
             }
         }
         // Signed-out identity entry reuses the shared onboarding flow; it
@@ -912,9 +929,12 @@ struct ProfileView: View {
         } else if notes.isEmpty {
             tabEmptyState
         } else if ownTab == 2 {
-            // Bitz — 3-column media grid, 2px gutters. Tile tap opens the
+            // Bitz — adaptive media grid (3/4/5 columns), 2px gutters. Tile tap opens the
             // shared reels player scoped to this account (web parity).
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: layoutMetrics.gridColumns),
+                spacing: 2
+            ) {
                 ForEach(notes.prefix(60), id: \.id) { note in
                     if let account = store.account {
                         Button {

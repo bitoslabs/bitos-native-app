@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,9 @@ import space.bitos.app.identity.IdentityViewModel
 import space.bitos.app.ui.components.BrandWordmark
 import space.bitos.app.ui.components.HexShape
 import space.bitos.app.ui.components.PubkeyAvatar
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.AdaptiveLayoutDefaults
+import space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics
 import space.bitos.app.ui.theme.BitOSColors
 import androidx.activity.compose.BackHandler
 
@@ -107,9 +111,11 @@ fun SettingsScreen(
     initialSection: String? = null,
     onBack: () -> Unit = {},
 ) {
-    var openSection by remember { mutableStateOf<String?>(initialSection) }
+    var openSection by rememberSaveable(initialSection) { mutableStateOf<String?>(initialSection) }
+    val layoutMetrics = LocalBitOSLayoutMetrics.current
+    val isDualPane = layoutMetrics.isDualPane
 
-    BackHandler(enabled = openSection != null) {
+    BackHandler(enabled = !isDualPane && openSection != null) {
         if (initialSection != null && openSection == initialSection) {
             onBack()
         } else {
@@ -117,7 +123,7 @@ fun SettingsScreen(
         }
     }
 
-    if (openSection != null) {
+    if (!isDualPane && openSection != null) {
         SettingsDetail(
             sectionKey = openSection!!,
             identityViewModel = identityViewModel,
@@ -130,6 +136,7 @@ fun SettingsScreen(
             homeViewModel = homeViewModel,
             privacyPrefs = privacyPrefs,
             profileLookup = profileLookup,
+            showBackButton = true,
             onBack = {
                 if (initialSection != null && openSection == initialSection) {
                     onBack()
@@ -147,6 +154,7 @@ fun SettingsScreen(
     val accountProfile = account?.let { feedProfiles[it.pubkeyHex] }
     var confirmSignOut by remember { mutableStateOf(false) }
     val appVersion = installedAppVersion(androidx.compose.ui.platform.LocalContext.current)
+    val activeDualPaneSection = openSection ?: "algorithm"
 
     Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
         // Sticky top bar
@@ -169,139 +177,211 @@ fun SettingsScreen(
         }
         androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // ── Account hero ─────────────────────────────────────────────
-            SectionCard {
-                if (account != null) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { openSection = "account" }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PubkeyAvatar(
-                            pubkey = account.pubkeyHex,
-                            size = 50,
-                            pictureUrl = accountProfile?.picture,
-                            label = accountProfile?.bestDisplayName,
-                            hasLightning = !accountProfile?.lud16.isNullOrBlank(),
+        if (isDualPane) {
+            Row(Modifier.fillMaxSize()) {
+                SettingsHubContent(
+                    accountPubkey = account?.pubkeyHex,
+                    accountNpub = account?.npub,
+                    accountProfile = accountProfile,
+                    store = store,
+                    appVersion = appVersion,
+                    selectedKey = activeDualPaneSection,
+                    onSelectSection = { openSection = it },
+                    onRequestSignOut = { confirmSignOut = true },
+                    modifier = Modifier
+                        .width(AdaptiveLayoutDefaults.MasterPaneWidth)
+                        .fillMaxHeight(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .width(0.5.dp)
+                        .background(BitOSColors.divider),
+                )
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    SettingsDetail(
+                        sectionKey = activeDualPaneSection,
+                        identityViewModel = identityViewModel,
+                        store = store,
+                        feedRepository = feedRepository,
+                        relayManager = relayManager,
+                        notePublisher = notePublisher,
+                        notifications = notifications,
+                        algorithmStore = algorithmStore,
+                        homeViewModel = homeViewModel,
+                        privacyPrefs = privacyPrefs,
+                        profileLookup = profileLookup,
+                        showBackButton = false,
+                        onBack = onBack,
+                    )
+                }
+            }
+        } else {
+            AdaptiveContentFrame(modifier = Modifier.fillMaxSize()) {
+                SettingsHubContent(
+                    accountPubkey = account?.pubkeyHex,
+                    accountNpub = account?.npub,
+                    accountProfile = accountProfile,
+                    store = store,
+                    appVersion = appVersion,
+                    selectedKey = null,
+                    onSelectSection = { openSection = it },
+                    onRequestSignOut = { confirmSignOut = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    if (confirmSignOut) {
+        space.bitos.app.ui.components.ConfirmDialog(
+            title = "Sign out of this account?",
+            body = "Your account stays sealed on this device — you can switch back to it anytime.",
+            confirmLabel = "Sign out",
+            destructive = true,
+            onConfirm = {
+                identityViewModel.signOut()
+                confirmSignOut = false
+            },
+            onDismiss = { confirmSignOut = false },
+        )
+    }
+}
+
+@Composable
+private fun SettingsHubContent(
+    accountPubkey: String?,
+    accountNpub: String?,
+    accountProfile: space.bitos.core.model.ProfileMetadata?,
+    store: SettingsStore,
+    appVersion: String,
+    selectedKey: String?,
+    onSelectSection: (String) -> Unit,
+    onRequestSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // ── Account hero ─────────────────────────────────────────────
+        SectionCard {
+            if (accountPubkey != null && accountNpub != null) {
+                val accountSelected = selectedKey == "account"
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (accountSelected) BitOSColors.primary.copy(alpha = 0.12f) else Color.Transparent,
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                accountProfile?.bestDisplayName?.takeIf { it.isNotBlank() } ?: "Your account",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.W700,
-                                color = BitOSColors.textPrimary,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                store.shortNpub(account.npub),
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = BitOSColors.textSecondary,
-                            )
-                        }
-                        Chevron()
-                    }
-                } else {
-                    Column(
-                        Modifier.fillMaxWidth().padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text("No account", fontSize = 16.sp, fontWeight = FontWeight.W700, color = BitOSColors.textPrimary)
+                        .clickable { onSelectSection("account") }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PubkeyAvatar(
+                        pubkey = accountPubkey,
+                        size = 50,
+                        pictureUrl = accountProfile?.picture,
+                        label = accountProfile?.bestDisplayName,
+                        hasLightning = !accountProfile?.lud16.isNullOrBlank(),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "Create or import a key from the You tab to start publishing.",
-                            fontSize = 13.sp,
+                            accountProfile?.bestDisplayName?.takeIf { it.isNotBlank() } ?: "Your account",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.W700,
+                            color = if (accountSelected) BitOSColors.primary else BitOSColors.textPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            store.shortNpub(accountNpub),
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
                             color = BitOSColors.textSecondary,
                         )
                     }
+                    Chevron(selected = accountSelected)
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("No account", fontSize = 16.sp, fontWeight = FontWeight.W700, color = BitOSColors.textPrimary)
+                    Text(
+                        "Create or import a key from the You tab to start publishing.",
+                        fontSize = 13.sp,
+                        color = BitOSColors.textSecondary,
+                    )
                 }
             }
-
-            SectionGroupLabel("Preferences")
-            SectionCard {
-                val prefs = sectionSpecs.filter { it.group == "PREFERENCES" }
-                prefs.forEachIndexed { index, spec ->
-                    SectionRow(spec) { openSection = spec.key }
-                    if (index < prefs.lastIndex) SectionRowDivider()
-                }
-            }
-
-            SectionGroupLabel("Content")
-            SectionCard {
-                val content = sectionSpecs.filter { it.group == "CONTENT" }
-                content.forEachIndexed { index, spec ->
-                    SectionRow(spec) { openSection = spec.key }
-                    if (index < content.lastIndex) SectionRowDivider()
-                }
-            }
-
-            SectionGroupLabel("Support")
-            SectionCard {
-                val support = sectionSpecs.filter { it.group == "SUPPORT" }
-                support.forEachIndexed { index, spec ->
-                    SectionRow(spec) { openSection = spec.key }
-                    if (index < support.lastIndex) SectionRowDivider()
-                }
-            }
-
-            if (account != null) {
-                Spacer(Modifier.height(14.dp))
-                SectionCard {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { confirmSignOut = true }
-                            .padding(vertical = 13.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "Sign out",
-                            color = BitOSColors.error,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.W700,
-                        )
-                    }
-                }
-            }
-            if (confirmSignOut) {
-                space.bitos.app.ui.components.ConfirmDialog(
-                    title = "Sign out of this account?",
-                    body = "Your account stays sealed on this device — you can switch back to it anytime.",
-                    confirmLabel = "Sign out",
-                    destructive = true,
-                    onConfirm = {
-                        identityViewModel.signOut()
-                        confirmSignOut = false
-                    },
-                    onDismiss = { confirmSignOut = false },
-                )
-            }
-
-            // Official wordmark (theme-aware) above the version line.
-            BrandWordmark(
-                height = 16.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 20.dp),
-            )
-            Text(
-                "BitOS $appVersion",
-                fontSize = 11.sp,
-                color = BitOSColors.textTertiary,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 20.dp),
-            )
         }
+
+        SectionGroupLabel("Preferences")
+        SectionCard {
+            val prefs = sectionSpecs.filter { it.group == "PREFERENCES" }
+            prefs.forEachIndexed { index, spec ->
+                SectionRow(spec, selected = selectedKey == spec.key) { onSelectSection(spec.key) }
+                if (index < prefs.lastIndex) SectionRowDivider()
+            }
+        }
+
+        SectionGroupLabel("Content")
+        SectionCard {
+            val content = sectionSpecs.filter { it.group == "CONTENT" }
+            content.forEachIndexed { index, spec ->
+                SectionRow(spec, selected = selectedKey == spec.key) { onSelectSection(spec.key) }
+                if (index < content.lastIndex) SectionRowDivider()
+            }
+        }
+
+        SectionGroupLabel("Support")
+        SectionCard {
+            val support = sectionSpecs.filter { it.group == "SUPPORT" }
+            support.forEachIndexed { index, spec ->
+                SectionRow(spec, selected = selectedKey == spec.key) { onSelectSection(spec.key) }
+                if (index < support.lastIndex) SectionRowDivider()
+            }
+        }
+
+        if (accountPubkey != null) {
+            Spacer(Modifier.height(14.dp))
+            SectionCard {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onRequestSignOut)
+                        .padding(vertical = 13.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Sign out",
+                        color = BitOSColors.error,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.W700,
+                    )
+                }
+            }
+        }
+
+        // Official wordmark (theme-aware) above the version line.
+        BrandWordmark(
+            height = 16.dp,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 20.dp),
+        )
+        Text(
+            "BitOS $appVersion",
+            fontSize = 11.sp,
+            color = BitOSColors.textTertiary,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp, bottom = 20.dp),
+        )
     }
 }
 
@@ -363,10 +443,11 @@ private fun SectionRowDivider() {
 }
 
 @Composable
-private fun SectionRow(spec: SectionSpec, onClick: () -> Unit) {
+private fun SectionRow(spec: SectionSpec, selected: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .background(if (selected) BitOSColors.primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,10 +456,12 @@ private fun SectionRow(spec: SectionSpec, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Text(
             spec.label,
-            fontSize = 15.sp, fontWeight = FontWeight.W500, color = BitOSColors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.W700 else FontWeight.W500,
+            color = if (selected) BitOSColors.primary else BitOSColors.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        Chevron()
+        Chevron(selected = selected)
     }
 }
 
@@ -399,11 +482,11 @@ internal fun HexIconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-private fun Chevron() {
+private fun Chevron(selected: Boolean = false) {
     Icon(
         AppIcons.ChevronRight,
         contentDescription = null,
-        tint = BitOSColors.textTertiary,
+        tint = if (selected) BitOSColors.primary else BitOSColors.textTertiary,
     )
 }
 
@@ -422,25 +505,31 @@ private fun SettingsDetail(
     homeViewModel: space.bitos.app.ui.feed.HomeViewModel,
     privacyPrefs: space.bitos.app.data.settings.PrivacyPrefsStore,
     profileLookup: space.bitos.app.data.feed.ProfileLookupStore,
+    showBackButton: Boolean = true,
     onBack: () -> Unit,
 ) {
     val snapshot by store.snapshot.collectAsStateWithLifecycle()
     val spec = remember(sectionKey) { sectionSpecs.firstOrNull { it.key == sectionKey } }
 
     Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
-        // Sticky subpage navigation bar with explicit Back affordance.
+        // Sticky subpage navigation bar with explicit Back affordance (single-pane).
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .padding(
+                    horizontal = if (showBackButton) 6.dp else 16.dp,
+                    vertical = if (showBackButton) 8.dp else 12.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            androidx.compose.material3.IconButton(onClick = onBack) {
-                Icon(
-                    AppIcons.Back,
-                    contentDescription = "Back",
-                    tint = BitOSColors.textPrimary,
-                )
+            if (showBackButton) {
+                androidx.compose.material3.IconButton(onClick = onBack) {
+                    Icon(
+                        AppIcons.Back,
+                        contentDescription = "Back",
+                        tint = BitOSColors.textPrimary,
+                    )
+                }
             }
             if (spec != null) {
                 HexIconTile(icon = spec.icon, tint = spec.tint, size = 30)
@@ -458,29 +547,31 @@ private fun SettingsDetail(
         }
         androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when (sectionKey) {
-                "notifications" -> NotificationsDetail(snapshot, store, notifications)
-                "appearance" -> AppearanceDetail(snapshot, store)
-                "algorithm" -> AlgorithmDetail(snapshot, store, algorithmStore)
-                "media" -> MediaDetail(snapshot, store)
-                "language" -> LanguageDetail(snapshot, store)
-                "account" -> AccountDetail(identityViewModel, store, feedRepository)
-                "about" -> AboutDetail(store)
-                "security" -> SecurityDetail(identityViewModel)
-                "lightning" -> LightningDetail(snapshot, store)
-                "privacy" -> PrivacyDetail(snapshot, store, homeViewModel, identityViewModel, notePublisher, relayManager, privacyPrefs)
-                "relays" -> RelaysDetail(feedRepository, relayManager, identityViewModel, notePublisher)
-                "help" -> HelpDetail(profileLookup)
-                else -> PendingDetail(sectionKey)
+        AdaptiveContentFrame(modifier = Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (sectionKey) {
+                    "notifications" -> NotificationsDetail(snapshot, store, notifications)
+                    "appearance" -> AppearanceDetail(snapshot, store)
+                    "algorithm" -> AlgorithmDetail(snapshot, store, algorithmStore)
+                    "media" -> MediaDetail(snapshot, store)
+                    "language" -> LanguageDetail(snapshot, store)
+                    "account" -> AccountDetail(identityViewModel, store, feedRepository)
+                    "about" -> AboutDetail(store)
+                    "security" -> SecurityDetail(identityViewModel)
+                    "lightning" -> LightningDetail(snapshot, store)
+                    "privacy" -> PrivacyDetail(snapshot, store, homeViewModel, identityViewModel, notePublisher, relayManager, privacyPrefs)
+                    "relays" -> RelaysDetail(feedRepository, relayManager, identityViewModel, notePublisher)
+                    "help" -> HelpDetail(profileLookup)
+                    else -> PendingDetail(sectionKey)
+                }
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }

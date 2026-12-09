@@ -74,6 +74,8 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import space.bitos.app.ui.components.AppMenuEntry
 import space.bitos.app.ui.components.AppMenuItem
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
@@ -219,6 +221,13 @@ fun ProfileScreen(
         var externalLink by remember { mutableStateOf<String?>(null) }
         var noteRefTarget by remember { mutableStateOf<String?>(null) }
 
+        val layoutMetrics = LocalBitOSLayoutMetrics.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BitOSColors.background),
+        ) {
+        AdaptiveContentFrame(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -617,7 +626,8 @@ fun ProfileScreen(
                     }
                 }
             } else if (tab == 2) {
-                val bitzRows = content.take(60).chunked(3)
+                val bitzColumns = layoutMetrics.gridColumns.coerceIn(3, 4)
+                val bitzRows = content.take(60).chunked(bitzColumns)
                 items(
                     bitzRows,
                     key = { rowNotes -> "bitz-row-${rowNotes.first().id}" },
@@ -635,7 +645,7 @@ fun ProfileScreen(
                                     },
                             )
                         }
-                        repeat(3 - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
+                        repeat(bitzColumns - rowNotes.size) { Spacer(Modifier.weight(1f).padding(1.dp)) }
                     }
                 }
             } else {
@@ -688,6 +698,8 @@ fun ProfileScreen(
                 }
             }
             item(key = "bottom-space", contentType = "spacer") { Spacer(Modifier.height(32.dp)) }
+        }
+        }
         }
 
         // ── Shared-card overlays (home-feed parity) ─────────────────────

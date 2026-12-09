@@ -33,6 +33,7 @@ struct RootView: View {
     @State private var showOnboarding = !OnboardingPrefs.hasOnboarded
     @State private var showDiscover = false
     @State private var showMore = false
+    @State private var showSettings = false
     /// Deferred Discover trigger when opened from inside the More sheet so
     /// SwiftUI finishes dismissing More before presenting Discover.
     @State private var pendingDiscoverFromMore = false
@@ -56,6 +57,7 @@ struct RootView: View {
     @State private var feedRetapTick = 0
     @Environment(AppEnvironment.self) private var environment
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// Persisted font size → DynamicTypeSize (applied app-wide).
     private var fontTypeSize: DynamicTypeSize {
@@ -68,18 +70,26 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            if showOnboarding {
-                // Spec §4: first launch gates on the identity onboarding
-                // flow (welcome → add identity → import/backup → npub
-                // confirmation); Browse now exits into the feed as guest.
-                OnboardingScreen(store: environment.identityStore) {
-                    OnboardingPrefs.markOnboarded()
-                    showOnboarding = false
+        GeometryReader { proxy in
+            let layoutMetrics = BitOSLayoutMetrics.compute(
+                width: proxy.size.width,
+                height: proxy.size.height,
+                horizontalSizeClass: horizontalSizeClass
+            )
+            Group {
+                if showOnboarding {
+                    // Spec §4: first launch gates on the identity onboarding
+                    // flow (welcome → add identity → import/backup → npub
+                    // confirmation); Browse now exits into the feed as guest.
+                    OnboardingScreen(store: environment.identityStore) {
+                        OnboardingPrefs.markOnboarded()
+                        showOnboarding = false
+                    }
+                } else {
+                    adaptiveShell(layoutMetrics)
                 }
-            } else {
-                appTabs
             }
+            .environment(\.bitosLayoutMetrics, layoutMetrics)
         }
     }
 
@@ -159,40 +169,34 @@ struct RootView: View {
         .tabItem { Label { Text("Activity") } icon: { AppIcons.image(for: AppIcons.inbox) } }
     }
 
-    private var appTabs: some View {
-        TabView(selection: tabSelection) {
-            deferred(.home) {
-                HomeView(store: environment.feedStore,
-                         onOpenDiscover: { showDiscover = true },
-                         onOpenProfile: { destination = .you },
-                         onOpenHub: { showMore = true },
-                         retapTick: feedRetapTick)
+    private func adaptiveShell(_ metrics: BitOSLayoutMetrics) -> some View {
+        Group {
+            switch metrics.navigationStyle {
+            case .bottomTabs:
+                compactTabShell
+            case .navRail:
+                HStack(spacing: 0) {
+                    navigationRail
+                    Rectangle()
+                        .fill(BitOSTheme.divider)
+                        .frame(width: 0.5)
+                        .ignoresSafeArea(edges: .vertical)
+                    activeDestinationPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(BitOSTheme.background)
+            case .sidebar:
+                HStack(spacing: 0) {
+                    sidebarNavigation
+                    Rectangle()
+                        .fill(BitOSTheme.divider)
+                        .frame(width: 0.5)
+                        .ignoresSafeArea(edges: .vertical)
+                    activeDestinationPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(BitOSTheme.background)
             }
-            .tag(AppDestination.home)
-            .tabItem { Label { Text("Home") } icon: { AppIcons.image(for: AppIcons.home) } }
-
-            deferred(.bitz) {
-                BitzView(retapTick: feedRetapTick)
-            }
-            .tag(AppDestination.bitz)
-            .tabItem { Label { Text("Bitz") } icon: { AppIcons.image(for: AppIcons.bitz) } }
-
-            // Prototype tabdock center: the ＋ is intercepted by
-            // tabSelection (opens the Create sheet); the slot composes
-            // nothing and never selects.
-            createSlotItem
-
-            activityItem
-                .badge(activityBadge)
-
-            deferred(.you) {
-                ProfileView(
-                    store: environment.identityStore,
-                    onOpenMore: { showMore = true }
-                )
-            }
-            .tag(AppDestination.you)
-            .tabItem { Label { Text("You") } icon: { AppIcons.image(for: AppIcons.userProfile) } }
         }
         .tint(BitOSTheme.accent)
         // R10: mark the selected destination as visited (first composition).
@@ -404,11 +408,27 @@ struct RootView: View {
             .environment(settings)
             .environment(environment.relayManager)
             .environment(environment.privacyPrefs)
+            .environment(\.bitosLayoutMetrics, metrics)
         }
         .sheet(isPresented: $showDiscover) {
             NavigationStack {
                 DiscoverView()
             }
+            .environment(\.bitosLayoutMetrics, metrics)
+        }
+        // Expanded sidebar Settings quick link → full-width Settings so the
+        // two-pane Master-Detail layout has the complete canvas.
+        .fullScreenCover(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView(showDoneButton: true)
+            }
+            .environment(environment)
+            .environment(environment.identityStore)
+            .environment(settings)
+            .environment(environment.relayManager)
+            .environment(environment.privacyPrefs)
+            .environment(\.bitosLayoutMetrics, metrics)
+            .preferredColorScheme(BitOSTheme.preferredScheme)
         }
         // ── T16 deep-link routing (spec §1.2) ───────────────────────────
         .onChange(of: deepLinkUri) { _, uri in
@@ -450,6 +470,334 @@ struct RootView: View {
         }
     }
 
+    private var compactTabShell: some View {
+        TabView(selection: tabSelection) {
+            deferred(.home) {
+                HomeView(store: environment.feedStore,
+                         onOpenDiscover: { showDiscover = true },
+                         onOpenProfile: { destination = .you },
+                         onOpenHub: { showMore = true },
+                         retapTick: feedRetapTick)
+            }
+            .tag(AppDestination.home)
+            .tabItem { Label { Text("Home") } icon: { AppIcons.image(for: AppIcons.home) } }
+
+            deferred(.bitz) {
+                BitzView(retapTick: feedRetapTick)
+            }
+            .tag(AppDestination.bitz)
+            .tabItem { Label { Text("Bitz") } icon: { AppIcons.image(for: AppIcons.bitz) } }
+
+            // Prototype tabdock center: the ＋ is intercepted by
+            // tabSelection (opens the Create sheet); the slot composes
+            // nothing and never selects.
+            createSlotItem
+
+            activityItem
+                .badge(activityBadge)
+
+            deferred(.you) {
+                ProfileView(
+                    store: environment.identityStore,
+                    onOpenMore: { showMore = true }
+                )
+            }
+            .tag(AppDestination.you)
+            .tabItem { Label { Text("You") } icon: { AppIcons.image(for: AppIcons.userProfile) } }
+        }
+    }
+
+    @ViewBuilder
+    private var activeDestinationPane: some View {
+        switch destination {
+        case .home, .createSlot:
+            HomeView(
+                store: environment.feedStore,
+                onOpenDiscover: { showDiscover = true },
+                onOpenProfile: { destination = .you },
+                onOpenHub: { showMore = true },
+                retapTick: feedRetapTick
+            )
+        case .bitz:
+            BitzView(retapTick: feedRetapTick)
+        case .activity:
+            InboxView(
+                store: environment.inboxStore,
+                dmUnreadCount: dmUnreadCount,
+                chats: AnyView(DmScreen(
+                    onZapPeer: { chatZapPeer = $0 },
+                    onOpenProfile: { chatProfilePeer = $0 }
+                ))
+            )
+        case .you:
+            ProfileView(
+                store: environment.identityStore,
+                onOpenMore: { showMore = true }
+            )
+        }
+    }
+
+    // MARK: - Medium Navigation Rail (76pt)
+
+    private var navigationRail: some View {
+        VStack(spacing: 12) {
+            Button {
+                selectDestination(.home)
+            } label: {
+                HexIcon(
+                    systemName: "bolt.fill",
+                    size: 40,
+                    background: BitOSTheme.accent.opacity(0.16),
+                    foreground: BitOSTheme.accent
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("BitOS Home")
+            .padding(.top, 12)
+
+            VStack(spacing: 8) {
+                railItem(.home, icon: AppIcons.home, label: "Home")
+                railItem(.bitz, icon: AppIcons.bitz, label: "Bitz")
+                railItem(.activity, icon: AppIcons.inbox, label: "Activity", badgeCount: activityUnreadCount)
+                railItem(.you, icon: AppIcons.userProfile, label: "You")
+            }
+            .padding(.top, 6)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showCreateSheet = true
+            } label: {
+                HexIcon(
+                    systemName: AppIcons.add,
+                    size: 44,
+                    background: BitOSTheme.accent,
+                    foreground: Color(red: 0.04, green: 0.04, blue: 0.06)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Create")
+            .padding(.top, 8)
+
+            Spacer(minLength: 0)
+
+            Button {
+                showMore = true
+            } label: {
+                VStack(spacing: 4) {
+                    AppIcons.image(for: AppIcons.appsGrid)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(BitOSTheme.textSecondary)
+                    Text("More")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(BitOSTheme.textTertiary)
+                }
+                .frame(width: 56, height: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
+            .padding(.bottom, 12)
+        }
+        .frame(width: BitOSLayoutMetrics.navRailWidth)
+        .frame(maxHeight: .infinity)
+        .background(BitOSTheme.surface.ignoresSafeArea(edges: .vertical))
+    }
+
+    private func railItem(
+        _ target: AppDestination,
+        icon: String,
+        label: String,
+        badgeCount: Int = 0
+    ) -> some View {
+        let isSelected = destination == target
+        return Button {
+            selectDestination(target)
+        } label: {
+            VStack(spacing: 4) {
+                ZStack(alignment: .topTrailing) {
+                    AppIcons.image(for: icon)
+                        .font(.system(size: 19, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? BitOSTheme.accent : BitOSTheme.textSecondary)
+                        .frame(width: 44, height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(isSelected ? BitOSTheme.accent.opacity(0.14) : Color.clear)
+                        )
+                    if badgeCount > 0 {
+                        Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(BitOSTheme.accent))
+                            .offset(x: 4, y: -3)
+                    }
+                }
+                Text(label)
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? BitOSTheme.accent : BitOSTheme.textTertiary)
+                    .lineLimit(1)
+            }
+            .frame(width: 60, height: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: - Expanded Sidebar (232pt)
+
+    private var sidebarNavigation: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                HexIcon(
+                    systemName: "bolt.fill",
+                    size: 34,
+                    background: BitOSTheme.accent.opacity(0.16),
+                    foreground: BitOSTheme.accent
+                )
+                Image("Wordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 18)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 16)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showCreateSheet = true
+            } label: {
+                HStack(spacing: 10) {
+                    HexIcon(
+                        systemName: AppIcons.add,
+                        size: 28,
+                        background: Color(red: 0.04, green: 0.04, blue: 0.06).opacity(0.18),
+                        foreground: Color(red: 0.04, green: 0.04, blue: 0.06)
+                    )
+                    Text("Create")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color(red: 0.04, green: 0.04, blue: 0.06))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(BitOSTheme.accent)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 16)
+            .accessibilityLabel("Create")
+
+            VStack(spacing: 4) {
+                sidebarItem(.home, icon: AppIcons.home, label: "Home")
+                sidebarItem(.bitz, icon: AppIcons.bitz, label: "Bitz")
+                sidebarItem(.activity, icon: AppIcons.inbox, label: "Activity", badgeCount: activityUnreadCount)
+                sidebarItem(.you, icon: AppIcons.userProfile, label: "You")
+            }
+            .padding(.horizontal, 10)
+
+            Rectangle()
+                .fill(BitOSTheme.divider)
+                .frame(height: 0.5)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+
+            VStack(spacing: 4) {
+                sidebarActionRow(icon: AppIcons.discover, label: "Discover") {
+                    showDiscover = true
+                }
+                sidebarActionRow(icon: AppIcons.appsGrid, label: "More") {
+                    showMore = true
+                }
+                sidebarActionRow(icon: AppIcons.settings, label: "Settings") {
+                    showSettings = true
+                }
+            }
+            .padding(.horizontal, 10)
+
+            Spacer(minLength: 0)
+        }
+        .frame(width: BitOSLayoutMetrics.sidebarWidth)
+        .frame(maxHeight: .infinity)
+        .background(BitOSTheme.surface.ignoresSafeArea(edges: .vertical))
+    }
+
+    private func sidebarItem(
+        _ target: AppDestination,
+        icon: String,
+        label: String,
+        badgeCount: Int = 0
+    ) -> some View {
+        let isSelected = destination == target
+        return Button {
+            selectDestination(target)
+        } label: {
+            HStack(spacing: 12) {
+                AppIcons.image(for: icon)
+                    .font(.system(size: 17, weight: isSelected ? .bold : .medium))
+                    .foregroundStyle(isSelected ? BitOSTheme.accent : BitOSTheme.textSecondary)
+                    .frame(width: 24)
+                Text(label)
+                    .font(.system(size: 15, weight: isSelected ? .bold : .medium))
+                    .foregroundStyle(isSelected ? BitOSTheme.accent : BitOSTheme.textPrimary)
+                Spacer(minLength: 0)
+                if badgeCount > 0 {
+                    Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(BitOSTheme.accent))
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: BitOSTheme.minTouchTarget)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? BitOSTheme.accent.opacity(0.14) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func sidebarActionRow(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                AppIcons.image(for: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(BitOSTheme.textSecondary)
+                    .frame(width: 24)
+                Text(label)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(BitOSTheme.textPrimary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: BitOSTheme.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func selectDestination(_ next: AppDestination) {
+        if next == destination, next == .home || next == .bitz {
+            feedRetapTick += 1
+        }
+        destination = next
+    }
+
     private struct DeepLinkAuthorTarget: Identifiable {
         let pubkey: String
         var id: String { pubkey }
@@ -460,12 +808,16 @@ struct RootView: View {
         var id: String { pubkey }
     }
 
+    private var activityUnreadCount: Int {
+        environment.inboxStore.unreadCount
+            + environment.dmStore.unreadCount + environment.dmStore.requestCount
+    }
+
     /** Unread badge for the Activity tab; "9+" cap keeps the bar tidy. */
     private var activityBadge: Text? {
         // Prototype tabdock: the combined badge covers BOTH inbox surfaces
         // — notifications + chats now that Chats lives inside Activity.
-        let count = environment.inboxStore.unreadCount
-            + environment.dmStore.unreadCount + environment.dmStore.requestCount
+        let count = activityUnreadCount
         guard count > 0 else { return nil }
         return Text(count > 9 ? "9+" : "\(count)")
     }

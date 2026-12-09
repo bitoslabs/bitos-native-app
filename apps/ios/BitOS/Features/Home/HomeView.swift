@@ -954,6 +954,7 @@ struct HomeView: View {
                             .accessibilityLabel("End of timeline")
                     }
                 }
+                .adaptiveReadableWidth()
             }
             .onChange(of: listScrollToTopTick) { _, _ in
                 // Land on the stories rail when present — it is the true top

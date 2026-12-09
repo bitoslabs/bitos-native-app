@@ -9,6 +9,7 @@ struct DiscoverView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
 
     @State private var input = ""
     // APP-010 results tabs: Posts · People · Hashtags (shared fan-in).
@@ -167,6 +168,7 @@ struct DiscoverView: View {
         }
         .padding(.horizontal, BitOSTheme.Spacing.screen)
         .padding(.vertical, BitOSTheme.Spacing.sm)
+        .adaptiveReadableWidth()
     }
 
     private var isSearchActive: Bool { searchFocused || !input.isEmpty }
@@ -195,6 +197,7 @@ struct DiscoverView: View {
         }
         .padding(.horizontal, BitOSTheme.Spacing.screen)
         .padding(.vertical, BitOSTheme.Spacing.xs)
+        .adaptiveReadableWidth()
     }
 
     /// Home `timelineTab` chrome (accent underline + selected trait) so the
@@ -250,6 +253,7 @@ struct DiscoverView: View {
             }
             .padding(.top, BitOSTheme.Spacing.sm)
             .padding(.bottom, BitOSTheme.Spacing.screen)
+            .adaptiveReadableWidth()
         }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -395,46 +399,53 @@ struct DiscoverView: View {
     }
 
     private func topicChips(onTopic: @escaping (String) -> Void) -> some View {
-        ScrollView {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: BitOSTheme.Spacing.sm),
+            count: layoutMetrics.topicGridColumns
+        )
+        return ScrollView {
             VStack(alignment: .leading, spacing: BitOSTheme.Spacing.sm) {
                 Text("Explore topics").font(.headline).padding(.top)
-                ForEach(topics, id: \.self) { topic in
-                    Button {
-                        onTopic(topic)
-                    } label: {
-                        HStack(spacing: BitOSTheme.Spacing.md) {
-                            Text("#")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(BitOSTheme.accent)
-                                .frame(width: 36, height: 36)
-                                .background(BitOSTheme.accentContainer)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("#\(topic)").font(.subheadline.weight(.semibold))
-                                Text("Search across connected relays")
-                                    .font(.caption)
-                                    .foregroundStyle(BitOSTheme.textSecondary)
+                LazyVGrid(columns: columns, spacing: BitOSTheme.Spacing.sm) {
+                    ForEach(topics, id: \.self) { topic in
+                        Button {
+                            onTopic(topic)
+                        } label: {
+                            HStack(spacing: BitOSTheme.Spacing.md) {
+                                Text("#")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(BitOSTheme.accent)
+                                    .frame(width: 36, height: 36)
+                                    .background(BitOSTheme.accentContainer)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("#\(topic)").font(.subheadline.weight(.semibold))
+                                    Text("Search across connected relays")
+                                        .font(.caption)
+                                        .foregroundStyle(BitOSTheme.textSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Button {
+                                    let updated = environment.hashtagFollows.toggle(topic)
+                                    Task { await environment.notePublisher.publishInterestSet(hashtags: updated) }
+                                } label: {
+                                    Text(environment.hashtagFollows.isFollowed(topic) ? "Following ✓" : "Follow")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(
+                                            environment.hashtagFollows.isFollowed(topic)
+                                                ? BitOSTheme.textTertiary : BitOSTheme.accent
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Follow hashtag \(topic)")
                             }
-                            Spacer()
-                            Button {
-                                let updated = environment.hashtagFollows.toggle(topic)
-                                Task { await environment.notePublisher.publishInterestSet(hashtags: updated) }
-                            } label: {
-                                Text(environment.hashtagFollows.isFollowed(topic) ? "Following ✓" : "Follow")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(
-                                        environment.hashtagFollows.isFollowed(topic)
-                                            ? BitOSTheme.textTertiary : BitOSTheme.accent
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Follow hashtag \(topic)")
+                            .padding(BitOSTheme.Spacing.base)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(BitOSTheme.surface))
                         }
-                        .padding(BitOSTheme.Spacing.base)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(BitOSTheme.surface))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Search hashtag \(topic)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Search hashtag \(topic)")
                 }
                 Text("Search runs across your relays; text matching may vary by relay.")
                     .font(.caption2)
@@ -442,6 +453,9 @@ struct DiscoverView: View {
                     .padding(.top, BitOSTheme.Spacing.base)
             }
             .padding(BitOSTheme.Spacing.screen)
+            .adaptiveReadableWidth(
+                maxWidth: layoutMetrics.layoutClass == .expanded ? 920 : BitOSLayoutMetrics.defaultReadableMaxWidth
+            )
         }
         .scrollDismissesKeyboard(.immediately)
     }
@@ -514,6 +528,7 @@ private struct PeopleTab: View {
                 }
             }
             .padding(BitOSTheme.Spacing.screen)
+            .adaptiveReadableWidth()
         }
     }
 }
@@ -544,6 +559,7 @@ private struct HashtagsTab: View {
                 }
             }
             .padding(BitOSTheme.Spacing.screen)
+            .adaptiveReadableWidth()
         }
     }
 }

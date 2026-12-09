@@ -51,6 +51,7 @@ import space.bitos.app.data.settings.SettingsStore
 import space.bitos.app.identity.IdentityViewModel
 import space.bitos.app.ui.components.HexShape
 import space.bitos.app.ui.components.PubkeyAvatar
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
 import space.bitos.app.ui.feed.HomeViewModel
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
@@ -132,6 +133,7 @@ fun MoreScreen(
         }
         androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
 
+        AdaptiveContentFrame(modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -301,6 +303,7 @@ fun MoreScreen(
                 MetaRow(label = "Terms of Service", onClick = onOpenStaticTerms)
             }
             Spacer(Modifier.height(16.dp))
+        }
         }
     }
 

@@ -92,6 +92,7 @@ import space.bitos.app.ui.components.formatTimeAgo
 import space.bitos.app.ui.components.rememberRelativeTimeNow
 import space.bitos.app.ui.components.shortPubkey
 import space.bitos.app.ui.theme.AppIcons
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
 import space.bitos.app.ui.designsystem.AppSkeletonRow
 import space.bitos.core.feed.FeedFilter
 import space.bitos.core.feed.BitzTimelinePolicy
@@ -301,18 +302,21 @@ fun FeedScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(BitOSColors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            FeedHeader(
-                timeline = headerState.timeline,
-                filter = headerState.filter,
-                onTimeline = viewModel::selectTimeline,
-                onFilter = viewModel::selectFilter,
-                onOpenDiscover = onOpenDiscover,
-                onOpenHub = onOpenHub,
-                onOpenCreate = onOpenCreate,
-            )
+            AdaptiveContentFrame {
+                FeedHeader(
+                    timeline = headerState.timeline,
+                    filter = headerState.filter,
+                    onTimeline = viewModel::selectTimeline,
+                    onFilter = viewModel::selectFilter,
+                    onOpenDiscover = onOpenDiscover,
+                    onOpenHub = onOpenHub,
+                    onOpenCreate = onOpenCreate,
+                )
+            }
             // Float within the feed area, below (not over) the tabs. This
             // keeps the control visible while preserving tab hit targets.
             Box(Modifier.fillMaxSize()) {
+                AdaptiveContentFrame(modifier = Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     // Wait for identity RESOLUTION, not just absence: gating
                     // on accountPubkey alone flashed the guest banner to
@@ -403,6 +407,7 @@ fun FeedScreen(
                             mediaPreview = settingsSnapshot.mediaPreview,
                         )
                     }
+                }
                 }
                 // APP-006: story viewer full-screen dialog so the shell's bottom
                 // NavigationBar never leaks underneath and system Back closes it.

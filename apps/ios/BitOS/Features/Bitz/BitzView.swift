@@ -123,6 +123,7 @@ struct BitzView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(IdentityStore.self) private var identity
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
 
     @State private var pool = PlayerPool()
     @State private var mode: SettingsBitzMode?
@@ -753,51 +754,53 @@ struct BitzView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(playerNotes.enumerated()), id: \.element.id) { index, note in
-                    BitzVideoPage(
-                        note: note,
-                        profile: environment.feedStore.profiles[note.pubkey],
-                        actions: environment.feedStore.localActions,
-                        pool: pool,
-                        isSettled: topId == note.id,
-                        isFollowing: environment.feedStore.following.contains(note.pubkey),
-                        isBookmarked: environment.feedStore.bookmarkedIds.contains(note.id)
-                            || environment.feedStore.localActions.bookmarked.contains(note.id),
-                        muted: settings.state.videoMuted,
-                        sensitiveShown: settings.state.sensitiveMedia == .show,
-                        revealed: revealedIds.contains(note.id),
-                        onReveal: { revealedIds.insert(note.id) },
-                        onToggleMute: { settings.setVideoMuted(!settings.state.videoMuted) },
-                        onLike: { like(note) },
-                        onBookmark: { toggleBookmark(note) },
-                        onComment: { commentTarget = note },
-                        onRepost: { repost(note) },
-                        onFollow: { toggleFollow(note.pubkey) },
-                        onZap: {
-                            environment.feedStore.loadZaps(targetEventId: note.id)
-                            zapTarget = note
-                        },
-                        onRemix: { handleRemix(note) },
-                        onUseSound: { handleUseSound(note: note) },
-                        onChain: {
-                            chainTarget = note
-                            environment.feedStore.loadRemixChain(note: note)
-                        },
-                        onAuthor: { authorTarget = note.pubkey },
-                        onMore: { point in presentMoreMenu(for: note, at: point) },
-                        onOpenExternalLink: { externalLink = $0 },
-                        onOpenMentionProfile: { authorTarget = $0 },
-                        onSwipe: { left in
-                            // Swipe right on For-you settled page → creator full profile
-                            // (TikTok pattern). Other modes use the standard mode cycle.
-                            if !left, mode == .forYou, topId == note.id {
-                                fullProfileTarget = note.pubkey
-                            } else {
-                                handleSwipe(left: left)
-                            }
-                        },
-                        richJson: environment.feedStore.richTokens(for: note.content),
-                        railCounts: railCounts(for: note)
-                    )
+                    AdaptiveVideoTheaterContainer {
+                        BitzVideoPage(
+                            note: note,
+                            profile: environment.feedStore.profiles[note.pubkey],
+                            actions: environment.feedStore.localActions,
+                            pool: pool,
+                            isSettled: topId == note.id,
+                            isFollowing: environment.feedStore.following.contains(note.pubkey),
+                            isBookmarked: environment.feedStore.bookmarkedIds.contains(note.id)
+                                || environment.feedStore.localActions.bookmarked.contains(note.id),
+                            muted: settings.state.videoMuted,
+                            sensitiveShown: settings.state.sensitiveMedia == .show,
+                            revealed: revealedIds.contains(note.id),
+                            onReveal: { revealedIds.insert(note.id) },
+                            onToggleMute: { settings.setVideoMuted(!settings.state.videoMuted) },
+                            onLike: { like(note) },
+                            onBookmark: { toggleBookmark(note) },
+                            onComment: { commentTarget = note },
+                            onRepost: { repost(note) },
+                            onFollow: { toggleFollow(note.pubkey) },
+                            onZap: {
+                                environment.feedStore.loadZaps(targetEventId: note.id)
+                                zapTarget = note
+                            },
+                            onRemix: { handleRemix(note) },
+                            onUseSound: { handleUseSound(note: note) },
+                            onChain: {
+                                chainTarget = note
+                                environment.feedStore.loadRemixChain(note: note)
+                            },
+                            onAuthor: { authorTarget = note.pubkey },
+                            onMore: { point in presentMoreMenu(for: note, at: point) },
+                            onOpenExternalLink: { externalLink = $0 },
+                            onOpenMentionProfile: { authorTarget = $0 },
+                            onSwipe: { left in
+                                // Swipe right on For-you settled page → creator full profile
+                                // (TikTok pattern). Other modes use the standard mode cycle.
+                                if !left, mode == .forYou, topId == note.id {
+                                    fullProfileTarget = note.pubkey
+                                } else {
+                                    handleSwipe(left: left)
+                                }
+                            },
+                            richJson: environment.feedStore.richTokens(for: note.content),
+                            railCounts: railCounts(for: note)
+                        )
+                    }
                     .containerRelativeFrame(.vertical)
                     .id(note.id)
                     .onAppear {
@@ -845,7 +848,10 @@ struct BitzView: View {
         let visibleCount = rules.exploreVisibleCount(loadMoreCount: loadMoreCount)
         let tiles = stableList.prefix(visibleCount)
         let prefetchUrls = stableList.dropFirst(explorePrefetchStart).prefix(12).compactMap { $0.video?.posterUrl }
-        let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 4),
+            count: layoutMetrics.gridColumns
+        )
         // Legacy bitz parity: centered spinner while the first page loads;
         // Flutter `_BitsEmptyState` when the window is empty — both keep
         // pull-to-refresh alive.
@@ -1914,6 +1920,7 @@ private struct BitzSensitiveGlassGate: View {
 struct BitzSearchOverlay: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
     let onOpenNote: (FeedNote) -> Void
     let onDismiss: () -> Void
 
@@ -1970,7 +1977,13 @@ struct BitzSearchOverlay: View {
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)], spacing: 2) {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible(), spacing: 2),
+                            count: layoutMetrics.gridColumns
+                        ),
+                        spacing: 2
+                    ) {
                         ForEach(results, id: \.id) { note in
                             BitzTile(
                                 note: note,

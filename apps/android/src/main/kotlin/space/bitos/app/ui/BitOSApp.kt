@@ -73,7 +73,7 @@ import space.bitos.app.ui.theme.BitOSTheme
  * INSIDE Activity as a chip (Activity | Chats · unread). Discover stays
  * reachable from the Home header search and the More hub; Settings pushes
  * from You. */
-private enum class TopLevelDestination(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+internal enum class TopLevelDestination(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     HOME("Home", AppIcons.Home),
     BITZ("Bitz", AppIcons.Bitz),
     DISCOVER("Discover", AppIcons.Discover),
@@ -266,8 +266,23 @@ fun BitOSApp(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val shellHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         val scaledDensity = androidx.compose.ui.unit.Density(density.density, density.fontScale * fontMultiplier)
+        val layoutMetrics = space.bitos.app.ui.designsystem.rememberBitOSLayoutMetrics()
+        val activityBadgeCount = unreadCount + dmUnreadCount
+        fun selectTopLevelDestination(item: TopLevelDestination) {
+            if (!overlayStack.isEmpty) {
+                clearOverlays()
+                destination = item
+            } else if (destination == item &&
+                (item == TopLevelDestination.HOME || item == TopLevelDestination.BITZ)
+            ) {
+                feedRetapTick++
+            } else {
+                destination = item
+            }
+        }
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalDensity provides scaledDensity,
+            space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics provides layoutMetrics,
         ) {
         Scaffold(
             containerColor = BitOSColors.background,
@@ -275,11 +290,11 @@ fun BitOSApp(
             bottomBar = {
                 // APP-008: the composer, Create hub, and full-screen meme
                 // editors are immersive — the tab bar never renders under them.
-                if (!overlayStack.hidesBottomBar) {
-                // Prototype tabdock parity: the combined unread badge covers
-                // BOTH inbox surfaces — notifications + chats now that Chats
-                // lives inside Activity.
-                val activityBadgeCount = unreadCount + dmUnreadCount
+                // Adaptive shell: bottom dock renders on COMPACT only; MEDIUM
+                // uses the left Navigation Rail and EXPANDED uses the left Sidebar.
+                if (layoutMetrics.navigationStyle == space.bitos.app.ui.designsystem.BitOSNavigationStyle.BOTTOM_BAR &&
+                    !overlayStack.hidesBottomBar
+                ) {
                 Box {
                 NavigationBar(containerColor = BitOSColors.surface) {
                     // Five slots: Home · Bitz · ＋ · Activity · You. The null
@@ -316,18 +331,7 @@ fun BitOSApp(
                         }
                         NavigationBarItem(
                             selected = overlayStack.isEmpty && destination == item,
-                            onClick = {
-                                if (!overlayStack.isEmpty) {
-                                    clearOverlays()
-                                    destination = item
-                                } else if (destination == item &&
-                                    (item == TopLevelDestination.HOME || item == TopLevelDestination.BITZ)
-                                ) {
-                                    feedRetapTick++
-                                } else {
-                                    destination = item
-                                }
-                            },
+                            onClick = { selectTopLevelDestination(item) },
                             // Long-press Home/Bitz = force refresh (user
                             // decision 2026-08-28 — no header refresh button).
                             modifier = if (item == TopLevelDestination.HOME || item == TopLevelDestination.BITZ) {
@@ -395,8 +399,46 @@ fun BitOSApp(
                 }
             },
         ) { padding ->
+            Row(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (!overlayStack.hidesBottomBar) {
+                    when (layoutMetrics.navigationStyle) {
+                        space.bitos.app.ui.designsystem.BitOSNavigationStyle.NAV_RAIL -> {
+                            BitOSNavigationRail(
+                                activeDestination = destination,
+                                overlayActive = !overlayStack.isEmpty,
+                                activityBadgeCount = activityBadgeCount,
+                                onSelectDestination = ::selectTopLevelDestination,
+                                onLongPressRefresh = { homeViewModel.refresh() },
+                                onOpenCreate = { showCreateSheet = true },
+                                onOpenMore = { overlayStack.push(ShellOverlay.More) },
+                                onOpenSettings = { overlayStack.push(ShellOverlay.Settings(null)) },
+                            )
+                        }
+                        space.bitos.app.ui.designsystem.BitOSNavigationStyle.NAV_SIDEBAR -> {
+                            BitOSNavigationSidebar(
+                                activeDestination = destination,
+                                overlayActive = !overlayStack.isEmpty,
+                                activityBadgeCount = activityBadgeCount,
+                                onSelectDestination = ::selectTopLevelDestination,
+                                onLongPressRefresh = { homeViewModel.refresh() },
+                                onOpenCreate = { showCreateSheet = true },
+                                onOpenSaved = { overlayStack.push(ShellOverlay.Bookmarks) },
+                                onOpenZaps = { overlayStack.push(ShellOverlay.Zaps) },
+                                onOpenMore = { overlayStack.push(ShellOverlay.More) },
+                                onOpenSettings = { overlayStack.push(ShellOverlay.Settings(null)) },
+                            )
+                        }
+                        space.bitos.app.ui.designsystem.BitOSNavigationStyle.BOTTOM_BAR -> Unit
+                    }
+                }
             Box(
-                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
                 contentAlignment = Alignment.TopStart,
             ) {
                 // Single BackHandler for the entire overlay back stack.
@@ -710,6 +752,7 @@ fun BitOSApp(
                     }
                 }
                 }
+            }
             }
         }
     }

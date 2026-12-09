@@ -182,6 +182,8 @@ struct MoreView: View {
                         .foregroundStyle(BitOSTheme.textPrimary)
                 }
             }
+            .adaptiveReadableWidth()
+            .background(BitOSTheme.background)
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

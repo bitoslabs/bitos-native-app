@@ -43,3 +43,52 @@ This document defines the UI/UX component and layout standards for BitOS native 
   - Use `RemoteImageView` (`RemoteImageCache` + single-pass ImageIO thumbnailing) and `HexAvatarView` (`AvatarImageLoader`) instead of raw uncached `AsyncImage` in scrolling feeds, grids, and banners.
   - Cache decoded rich-text tokens (`RichTextDecoder`) and image aspect ratios (`RemoteImageCache`).
   - Pause `PlayerPool` on `scenePhase != .active`.
+
+
+---
+
+## 4. Responsive & Adaptive Layout (Phones, Foldables, Flip, iPhone Duo & Tablets)
+
+One width-based classifier drives layout on both platforms. It is pure and deterministic, and unit-tested on each side (`AdaptiveLayout.kt` / `AdaptiveLayoutTest.kt`, `AdaptiveLayout.swift` / `AdaptiveLayoutTests.swift`). Never branch on device model — use the container width (dp / pt), not the screen or device width, so split-screen, Slide Over and fold postures work.
+
+| Class | Width (dp/pt) | Typical devices | Navigation | Grid cols | Settings |
+|---|---|---|---|---|---|
+| `COMPACT` | `< 600` | Phone portrait, Flip outer/cover, iPad Slide Over | Bottom dock (`Home · Bitz · ＋ · Activity · You`) | 3 | Single pane (Hub → pushed subpage) |
+| `MEDIUM` | `600 … 839` | Phone landscape, Z Fold inner (small), iPhone Duo-style, 50% Split View, small tablets | Left **Navigation Rail** (76 dp/pt) | 4 | Single pane |
+| `EXPANDED` | `>= 840` | Tablets, S-Note, unfolded large foldables, iPad / iPad Pro 13" | Left **Sidebar** | 5 | **Two-pane** |
+
+Boundaries are exact: 599 → `COMPACT`, 600 → `MEDIUM`, 839 → `MEDIUM`, 840 → `EXPANDED`. Android and iOS must keep identical thresholds.
+
+### Navigation shell transitions (Bottom Dock → Nav Rail → Sidebar)
+
+- `COMPACT`: bottom tab dock only.
+- `MEDIUM`: the bottom dock is hidden. The rail shows the BitOS hex mark, `Home`, `Bitz`, `Activity` (with unread badge), `You`, the hex `＋` Create CTA, and `More` / `Settings` shortcuts.
+- `EXPANDED`: the bottom dock is hidden. The sidebar shows icons and labels, a prominent hex `Create` CTA, `Home`, `Bitz`, `Activity` (badge), `You`, a hairline divider, then `Discover`, `Saved`, `Zaps`, `More`, `Settings`. Width is 220 dp on Android and 232 pt on iOS.
+- There is one navigation state. Rotating, folding or resizing only swaps the chrome — it never resets the selected tab, the overlay stack or scroll position. Android handles this via `configChanges`/`rememberSaveable`; iOS via a single selection binding shared by `TabView`, rail and sidebar.
+- Full-screen overlays (`ShellOverlay.hidesBottomBar`) must still hide the dock on `COMPACT`. Back/Done and the sticky top bar behave the same at every size, and `BackHandler` still pops the overlay stack.
+- Chrome must respect safe-area, display-cutout and hinge insets (`WindowInsets.safeDrawing` on Android, safe area on iOS). Never place interactive content under a fold or hinge.
+- No portrait lock: Android `MainActivity` is `resizeableActivity="true"`. iOS sets `UIRequiresFullScreen = false` and all four orientations on iPad (`UISupportedInterfaceOrientations~ipad`).
+
+### Readable content width
+
+- Text-first screens (`Home` feed, `Profile`, `More`, `Discover`, settings detail) use `AdaptiveContentFrame` (Android) / `AdaptiveReadableContainer` (iOS). On `MEDIUM`/`EXPANDED` it centers content at a **max width of 680 dp/pt**. On `COMPACT` it stays full-width, edge to edge.
+- Backgrounds, dividers and sticky bars may span the full pane. Only the reading column is capped.
+- Grids use the class column count above (`gridColumns`) rather than a fixed count. Keep stable `key` + `contentType` on items, and add no per-item `blur`.
+
+### Two-pane Settings (`EXPANDED` only)
+
+- Master–detail: Settings Hub in a fixed **320 dp/pt** left pane with a highlighted active row. The selected section renders in the right pane, defaulting to `algorithm`.
+- Settings stays a single shell-level surface (see §2). Do not create a second Settings host for the two-pane layout.
+- On `COMPACT`/`MEDIUM`, keep the existing Hub → pushed subpage flow with a sticky Back/Done bar.
+
+### Bitz 9:16 theater framing
+
+- On `COMPACT` portrait, Bitz video fills the screen.
+- On `MEDIUM`/`EXPANDED` or in landscape (`AdaptiveVideoTheaterFrame` / `AdaptiveVideoTheaterContainer`), video is letterboxed to a centered **9:16** viewport on a dark theater backdrop. It is never stretched or awkwardly cropped.
+- Keep a single player surface (`TextureView` on Android) and pause rules unchanged. Action rails and captions are laid out relative to the framed video, not the full pane.
+
+### Checklist for new screens
+
+1. Read layout metrics from `LocalBitOSLayoutMetrics` (Android) or `\.bitosLayoutMetrics` (iOS); never hardcode a device width.
+2. Cap text columns at 680 dp/pt via the frame helper.
+3. Test at 599 / 600 / 839 / 840 and in a landscape + split-screen case.
