@@ -3606,7 +3606,9 @@ struct MemeEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
     @State private var store: MemeEditorStore
+    @State private var selectedCategory: MemeStudioCategory = .text
     @State private var stageSize: CGSize = .zero
     @State private var showDiscard = false
     /// IG-style compose mode: the overlay being typed on the canvas (nil =
@@ -4756,9 +4758,10 @@ struct MemeEditorView: View {
         }
     }
 
-    /// Prototype `#/create-edit` layout: scrolling canvas → mode pills +
-    /// quick tools → tray → timeline, with the per-mode bar + status line
-    /// pinned below. Tool panels open as native bottom sheets.
+    /// Adaptive Meme Studio Pro workspace:
+    /// - `.compact` (< 600pt): Vertical stack (48pt Top Bar → Dark Stage Canvas → Floating Selection Context Bar → Unified 6-Category Dock)
+    /// - `.medium` (600–839pt): Side-by-side 58% Dark Stage Canvas (left) + 42% Tool Panel (right)
+    /// - `.expanded` (≥ 840pt): 68pt Left Tool Rail + Live Center Dark Stage Canvas + 320pt Right Live Inspector + full-width bottom Timeline (Video/GIF)
     private var editorLayout: some View {
         VStack(spacing: 0) {
             if editingOverlayId != nil {
@@ -4774,34 +4777,14 @@ struct MemeEditorView: View {
                     }
                 }
             } else {
-            GeometryReader { available in
-                VStack(spacing: 0) {
-                    stageCard(height: max(180, available.size.height - (store.isVideoMode ? 260 : 200)))
-                        .padding(.horizontal, BitOSTheme.Spacing.base)
-                        .padding(.top, BitOSTheme.Spacing.xs)
-                        .padding(.bottom, BitOSTheme.Spacing.sm)
-                    Spacer(minLength: 0)
-                    VStack(spacing: BitOSTheme.Spacing.xs) {
-                        modePillsRow
-                        if !store.isVideoMode { tray }
-                        if store.isVideoMode && !store.clips.isEmpty {
-                            timelineSection
-                        }
-                        if drawMode { penControlsRow }
-                        editorToolBar
-                    }
-                    .padding(.horizontal, BitOSTheme.Spacing.base)
-                    .padding(.top, BitOSTheme.Spacing.sm)
-                    .padding(.bottom, BitOSTheme.Spacing.xs)
-                    .background(BitOSTheme.surfaceElevated.opacity(0.55))
-                    .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(BitOSTheme.border.opacity(0.6))
-                            .frame(height: 0.5)
-                    }
+                switch layoutMetrics.layoutClass {
+                case .compact:
+                    compactEditorWorkspace
+                case .medium:
+                    mediumEditorWorkspace
+                case .expanded:
+                    expandedEditorWorkspace
                 }
-            }
-            statusLine
             }
         }
         .sheet(item: $activePanel) { panel in
@@ -4838,6 +4821,307 @@ struct MemeEditorView: View {
         }
     }
 
+    private var compactEditorWorkspace: some View {
+        VStack(spacing: 0) {
+            darkStudioStageSurface
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if drawMode {
+                penControlsRow
+                    .padding(.horizontal, BitOSTheme.Spacing.md)
+                    .padding(.vertical, 6)
+                    .background(BitOSTheme.surface)
+            }
+            if !store.isVideoMode && (!store.assets.isEmpty || store.isGifMode) {
+                tray
+                    .padding(.vertical, 6)
+                    .background(BitOSTheme.surface)
+            }
+            if store.isVideoMode && !store.clips.isEmpty {
+                timelineSection
+                    .padding(.horizontal, BitOSTheme.Spacing.md)
+                    .padding(.vertical, 6)
+                    .background(BitOSTheme.surface)
+            }
+            MemeStudioDock(
+                isTimelineMode: store.isVideoMode || store.isGifMode,
+                activeCategory: activeDockCategory,
+                drawActive: drawMode,
+                isCategoryEnabled: isStudioCategoryEnabled,
+                onSelectCategory: handleCompactCategoryTap,
+                onOpenMore: { showMore = true }
+            )
+            statusLine
+                .background(BitOSTheme.surface)
+        }
+    }
+
+    private var mediumEditorWorkspace: some View {
+        GeometryReader { geo in
+            let stageWidth = floor(geo.size.width * 0.58)
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    darkStudioStageSurface
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if drawMode {
+                        penControlsRow
+                            .padding(.horizontal, BitOSTheme.Spacing.md)
+                            .padding(.vertical, 6)
+                            .background(BitOSTheme.surface)
+                    }
+                    statusLine
+                        .background(MemeStudioSurface.canvasBackdrop)
+                }
+                .frame(width: stageWidth)
+
+                Rectangle()
+                    .fill(BitOSTheme.divider)
+                    .frame(width: 0.5)
+
+                VStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(MemeStudioCategory.visibleCategories(isTimelineMode: store.isVideoMode || store.isGifMode)) { cat in
+                                AppChip(
+                                    title: cat.label,
+                                    active: selectedCategory == cat,
+                                    enabled: isStudioCategoryEnabled(cat),
+                                    leadingSymbol: cat.symbol,
+                                    onClick: { selectedCategory = cat }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                    }
+                    .background(BitOSTheme.surface)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(BitOSTheme.divider).frame(height: 0.5)
+                    }
+
+                    studioInspectorPanel
+
+                    if store.isVideoMode && !store.clips.isEmpty {
+                        Divider().overlay(BitOSTheme.divider)
+                        timelineSection
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(BitOSTheme.surface)
+                    } else if store.isGifMode {
+                        Divider().overlay(BitOSTheme.divider)
+                        tray
+                            .padding(.vertical, 6)
+                            .background(BitOSTheme.surface)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var expandedEditorWorkspace: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                MemeStudioToolRail(
+                    isTimelineMode: store.isVideoMode || store.isGifMode,
+                    selectedCategory: selectedCategory,
+                    drawActive: drawMode,
+                    isCategoryEnabled: isStudioCategoryEnabled,
+                    onSelectCategory: { cat in
+                        selectedCategory = cat
+                    },
+                    onOpenMore: { showMore = true }
+                )
+
+                VStack(spacing: 0) {
+                    darkStudioStageSurface
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if drawMode {
+                        penControlsRow
+                            .padding(.horizontal, BitOSTheme.Spacing.md)
+                            .padding(.vertical, 6)
+                            .background(BitOSTheme.surface)
+                    }
+                    statusLine
+                        .background(MemeStudioSurface.canvasBackdrop)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Rectangle()
+                    .fill(BitOSTheme.divider)
+                    .frame(width: 0.5)
+
+                studioInspectorPanel
+                    .frame(width: 320)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if (store.isVideoMode && !store.clips.isEmpty) || store.isGifMode {
+                Rectangle()
+                    .fill(BitOSTheme.divider)
+                    .frame(height: 0.5)
+                Group {
+                    if store.isVideoMode {
+                        timelineSection
+                            .padding(.horizontal, BitOSTheme.Spacing.base)
+                            .padding(.vertical, 8)
+                    } else {
+                        tray
+                            .padding(.vertical, 8)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .background(BitOSTheme.surface)
+            }
+        }
+    }
+
+    /// Dedicated dark neutral studio stage (`#0B0B0F`) maximizing canvas height
+    /// with the floating Selection Context Bar anchored right above the dock.
+    private var darkStudioStageSurface: some View {
+        ZStack(alignment: .bottom) {
+            stage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if drawMode { drawCaptureOverlay }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if !stageMetaChips.isEmpty { stageMetaChipRow }
+                }
+
+            if let selected = selectedOverlay, editingOverlayId == nil {
+                MemeStudioContextBar(
+                    overlay: selected,
+                    isGestureActive: store.gestureActive,
+                    onEdit: { editingOverlayId = selected.id },
+                    onDuplicate: { store.duplicateOverlay(selected.id) },
+                    onLayerUp: { store.moveOverlay(selected.id, delta: 1) },
+                    onLayerDown: { store.moveOverlay(selected.id, delta: -1) },
+                    onDelete: {
+                        store.removeOverlay(selected.id)
+                        store.notices.undoable("Overlay removed")
+                    }
+                )
+                .padding(.bottom, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .background(MemeStudioSurface.canvasBackdrop)
+        .animation(.easeOut(duration: 0.18), value: store.selectedId)
+    }
+
+    private var selectedOverlay: MemeOverlayUi? {
+        guard let id = store.selectedId else { return nil }
+        return store.overlays.first { $0.id == id }
+    }
+
+    private var currentStudioMode: MemeStudioMode {
+        if store.isVideoMode { return .video }
+        if store.isGifMode { return .gif }
+        return .image
+    }
+
+    private var hasStudioMedia: Bool {
+        store.activeAsset != nil || store.isBlankDesign ||
+            (store.gifFramesCount > 0 || (store.isBlankGif && store.blankGifHasContent)) ||
+            (store.videoClipData != nil && store.blankVideoHasContent)
+    }
+
+    private var activeDockCategory: MemeStudioCategory? {
+        if drawMode { return .style }
+        switch activePanel {
+        case .meme: return .text
+        case .stickers: return .stickers
+        case .sound: return .audio
+        case .fx: return .style
+        case nil: return nil
+        }
+    }
+
+    private func isStudioCategoryEnabled(_ category: MemeStudioCategory) -> Bool {
+        switch category {
+        case .media: return true
+        case .text, .stickers: return store.canAddOverlay
+        case .audio: return store.isVideoMode && store.videoClipData != nil
+        case .style: return true
+        case .timeline: return (store.isVideoMode && !store.clips.isEmpty) || store.isGifMode
+        }
+    }
+
+    private func handleCompactCategoryTap(_ category: MemeStudioCategory) {
+        selectedCategory = category
+        switch category {
+        case .media:
+            if store.isVideoMode { isPickingVideo = true } else { isPicking = true }
+        case .text:
+            startTextCompose()
+        case .stickers:
+            togglePanel(.stickers)
+        case .audio:
+            togglePanel(.sound)
+        case .style:
+            let hasLookMedia = store.activeAsset != nil || store.gifFramesCount > 0 ||
+                (store.isVideoMode && !store.clips.isEmpty)
+            if hasLookMedia {
+                togglePanel(.fx)
+            } else {
+                activePanel = nil
+                drawMode.toggle()
+            }
+        case .timeline:
+            if store.isVideoMode && !store.clips.isEmpty {
+                activePanel = nil
+                suiteMode = true
+            } else if store.isGifMode {
+                showBlankGifCreate = true
+            }
+        }
+    }
+
+    private var studioInspectorPanel: some View {
+        MemeStudioInspectorPanel(
+            category: selectedCategory,
+            activeMode: currentStudioMode,
+            drawMode: drawMode,
+            hasVideoClip: store.isVideoMode && store.videoClipData != nil,
+            hasMedia: hasStudioMedia,
+            selectedOverlay: selectedOverlay,
+            onPickMedia: {
+                if store.isVideoMode { isPickingVideo = true } else { isPicking = true }
+            },
+            onBrowseGifs: {
+                if !store.isGifMode { store.switchModeToGif() }
+                showGifBrowse = true
+            },
+            onCanvasSettings: { showCanvas = true },
+            onAddText: { startTextCompose() },
+            onOpenMemeCaptions: { togglePanel(.meme) },
+            onOpenStickers: { togglePanel(.stickers) },
+            onOpenGiphyStickers: { showGifStickerPicker = true },
+            onOpenSoundtrack: { togglePanel(.sound) },
+            onOpenSfx: { showSfx = true },
+            onOpenVolume: { showVolume = true },
+            onOpenLooks: { togglePanel(.fx) },
+            onToggleDraw: {
+                activePanel = nil
+                drawMode.toggle()
+            },
+            onOpenTimeline: {
+                activePanel = nil
+                suiteMode = true
+            },
+            onOpenTrim: { showTrim = true },
+            onOpenSpeed: { showSpeed = true },
+            onOpenClips: { showClipSheet = true },
+            onEditSelected: {
+                if let id = store.selectedId { editingOverlayId = id }
+            },
+            onOpenPrecision: { showPrecision = true },
+            onOpenExport: { showExportSheet = true },
+            onOpenMore: { showMore = true }
+        )
+    }
+
     private var penControlsRow: some View {
         PenControlsRowIos(
             store: store,
@@ -4852,15 +5136,20 @@ struct MemeEditorView: View {
         )
     }
 
-    // ── Top chrome (prototype topbar: back · "Editor" · draft save) ────
+    // ── Single 48pt Studio Top Bar ──────────────────────────────────────
 
     private var chrome: some View {
-        HStack(spacing: BitOSTheme.Spacing.sm) {
-            Button {
+        let busy = store.publishState == .uploading || store.publishState == .publishing
+        let restoreIncomplete = store.isVideoMode && store.timelineRestoreDroppedClips > 0
+        return MemeStudioTopBar(
+            activeMode: currentStudioMode,
+            draftSaveState: store.draftSaveState,
+            canUndo: store.canUndo,
+            canRedo: store.canRedo,
+            canProceed: hasStudioMedia && !busy && !restoreIncomplete,
+            primaryLabel: publishCopy.primaryAction,
+            onClose: {
                 Task {
-                    // MUX-01: closing persists first — leave-with-work keeps
-                    // the draft; a failed save offers retry, never a silent
-                    // "discard". Deleting the draft is its own deliberate act.
                     if store.isEmpty {
                         clearSlot()
                         dismiss()
@@ -4873,51 +5162,33 @@ struct MemeEditorView: View {
                         showDiscard = true
                     }
                 }
-            } label: {
-                AppIcons.image(for: AppIcons.close)
-                    .foregroundStyle(BitOSTheme.textPrimary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close editor")
-            Text("Editor")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(BitOSTheme.textPrimary)
-            Spacer(minLength: 0)
-            headerNextButton
-            headerExportButton
-            Button {
-                Task {
-                    await saveDraftNow()
-                    store.setNotice(
-                        store.draftSaveState == .saved
-                            ? "Draft saved ✓ — resumes from Create hub"
-                            : "Could not save the draft — check storage and try again"
-                    )
+            },
+            onSelectMode: { mode in
+                switch mode {
+                case .video: requestModeSwitch(toVideo: true)
+                case .gif: requestModeSwitch(toGif: true)
+                case .image: requestModeSwitch(toGif: false)
                 }
-            } label: {
-                Group {
-                    if store.draftSaveState == .saving {
-                        ProgressView()
-                    } else if store.draftSaveState == .failed {
-                        AppIcons.image(for: AppIcons.close)
-                            .foregroundStyle(BitOSTheme.warning)
-                    } else {
-                        AppIcons.image(for: AppIcons.save)
-                            .foregroundStyle(
-                                store.draftSaveState == .saved
-                                    ? BitOSTheme.success : BitOSTheme.textPrimary
-                            )
-                    }
+            },
+            onUndo: {
+                store.undo()
+                if !undoHintShown {
+                    undoHintShown = true
+                    store.setNotice(emptyState.undoHint)
                 }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+            },
+            onRedo: { store.redo() },
+            onPrimary: {
+                activePanel = nil
+                store.resetCompletedPublish()
+                environment.notePublisher.dismiss()
+                if !publishExplainerShown {
+                    publishExplainerShown = true
+                    store.setNotice(publishCopy.publishExplainer)
+                }
+                showDetailsFlow = true
             }
-            .disabled(slotStore == nil)
-            .accessibilityLabel("Save draft")
-        }
-        .padding(.horizontal, BitOSTheme.Spacing.md)
-        .padding(.vertical, BitOSTheme.Spacing.sm)
+        )
     }
 
     // ── Mode pills + undo (prototype mode switcher row) ────────────────
@@ -5131,17 +5402,10 @@ struct MemeEditorView: View {
                             )
                         }
                         if store.selectedId != nil && editingOverlayId == nil {
-                            VStack {}
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                .overlay(alignment: .topLeading) {
-                                    Text("drag · scale · rotate")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                                }
-                                .allowsHitTesting(false)
+                            MemeStudioSnapGuides(
+                                selectedOverlay: selectedOverlay,
+                                isGestureActive: store.gestureActive
+                            )
                         }
                     }
                     .frame(width: fitted.width, height: fitted.height)
@@ -5190,17 +5454,10 @@ struct MemeEditorView: View {
                             )
                         }
                         if store.selectedId != nil && editingOverlayId == nil {
-                            VStack {}
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                .overlay(alignment: .topLeading) {
-                                    Text("drag · scale · rotate")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                                }
-                                .allowsHitTesting(false)
+                            MemeStudioSnapGuides(
+                                selectedOverlay: selectedOverlay,
+                                isGestureActive: store.gestureActive
+                            )
                         }
                     }
                     .frame(width: fitted.width, height: fitted.height)
@@ -5247,17 +5504,10 @@ struct MemeEditorView: View {
                             )
                         }
                         if store.selectedId != nil && editingOverlayId == nil {
-                            VStack {}
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                .overlay(alignment: .topLeading) {
-                                    Text("drag · scale · rotate")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                                }
-                                .allowsHitTesting(false)
+                            MemeStudioSnapGuides(
+                                selectedOverlay: selectedOverlay,
+                                isGestureActive: store.gestureActive
+                            )
                         }
                     }
                     .frame(width: fitted.width, height: fitted.height)
@@ -5337,138 +5587,95 @@ struct MemeEditorView: View {
     /// primary pick action plus the mode's alternatives, and a template
     /// rail so a beginner can start from something instead of a blank canvas.
     private func emptyCta(container: CGSize) -> some View {
-        let side = min(container.width * 0.8, min(container.height, container.width * 0.8))
-        let copy = emptyState
-        return VStack(spacing: BitOSTheme.Spacing.md) {
-            Button {
+        let latestDraft = slotStore?.listSlots().first(where: { $0.slotId != slotId })
+        return MemeStudioStarterGrid(
+            activeMode: currentStudioMode,
+            latestDraft: latestDraft,
+            onClassicMeme: {
+                if store.isVideoMode || store.isGifMode { store.switchModeToImage() }
+                if store.activeAsset == nil && store.canvasAspect == nil {
+                    store.setCanvas(ratio: "1:1", bg: "#14141C")
+                }
+                store.addMemeCaptions(top: "TOP TEXT", bottom: "BOTTOM TEXT", fontSlot: "impact")
+                store.setNotice("Classic Meme ready — tap text to edit or pick a photo")
+            },
+            onCaptionBar: {
+                if store.isVideoMode || store.isGifMode { store.switchModeToImage() }
+                if store.activeAsset == nil && store.canvasAspect == nil {
+                    store.setCanvas(ratio: "4:5", bg: "#14141C")
+                }
+                store.addOverlay(kind: "text", text: "TOP CAPTION")
+                if let id = store.selectedId {
+                    store.updateStyle(id, fields: [
+                        "x": 0.5,
+                        "y": 0.14,
+                        "bar": true,
+                        "font": "impact",
+                        "size": 52,
+                    ])
+                }
+                store.setNotice("Caption Bar ready — tap text to edit or pick a photo")
+            },
+            onShortVideo: {
+                store.switchModeToVideo()
+                isPickingVideo = true
+            },
+            onPickMedia: {
                 if store.isVideoMode { isPickingVideo = true } else { isPicking = true }
-            } label: {
-                VStack(spacing: BitOSTheme.Spacing.sm) {
-                    AppIcons.image(for: AppIcons.photo)
-                        .font(.system(size: 34, weight: .medium))
-                        .foregroundStyle(BitOSTheme.accent)
-                    Text(copy.title)
-                        .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                    Text(copy.body)
-                        .font(.caption)
-                        .foregroundStyle(BitOSTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, BitOSTheme.Spacing.sm)
-                }
-                .frame(width: max(side, 120), height: max(side, 120))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(BitOSTheme.border, style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
-                )
-            }
-            // Create-from-scratch: a pinned 1:1 canvas + background, no
-            // media — text/stickers/draw over it (the Canvas chip re-styles).
-            if !store.isVideoMode && !store.isGifMode {
-                Button {
-                    store.setCanvas(ratio: "1:1", bg: "#FFFFFF")
-                } label: {
-                    Label(copy.secondary ?? "Start blank canvas", systemImage: "rectangle.on.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(BitOSTheme.textSecondary)
-                }
-            }
-            // Blank VIDEO (plan D1): the synthesized canvas clip is the
-            // media — ratio · background · duration picked in the sheet.
-            // MEM-003c: a sound-first session's secondary action re-opens
-            // the sound sheet ("Change sound"), not blank-create.
-            if store.isVideoMode {
-                Button {
-                    if isSoundFirstSession {
-                        activePanel = nil
-                        togglePanel(.sound)
-                    } else {
-                        activePanel = nil
-                        showBlankCreate = true
-                    }
-                } label: {
-                    Label(copy.secondary ?? "Start blank canvas", systemImage: "rectangle.on.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(BitOSTheme.textSecondary)
-                }
-            }
-            // Browse GIFs: the shared composer sheet (trending, recents,
-            // search) decodes picks straight into the frame tray.
-            if store.isGifMode {
-                Button {
-                    showGifBrowse = true
-                } label: {
-                    Label(copy.tertiary ?? "Browse GIFs", systemImage: "photo.on.rectangle.angled")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(BitOSTheme.textSecondary)
-                }
-            }
-            // Kinetic blank GIF: canvas + fx-animated text/stickers.
-            if store.isGifMode {
-                Button {
+            },
+            onResumeDraft: { entry in
+                resumeDraftSlot(entry.slotId)
+            },
+            onBrowseGifs: {
+                if !store.isGifMode { store.switchModeToGif() }
+                showGifBrowse = true
+            },
+            onBlankCanvas: {
+                if store.isVideoMode {
+                    activePanel = nil
+                    showBlankCreate = true
+                } else if store.isGifMode {
                     activePanel = nil
                     showBlankGifCreate = true
-                } label: {
-                    Label("Start blank canvas", systemImage: "wand.and.stars")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(BitOSTheme.textSecondary)
+                } else {
+                    store.setCanvas(ratio: "1:1", bg: "#FFFFFF")
                 }
             }
-            // MSU-032: start from a template — the beginner's shortcut past
-            // a blank canvas (built-in pack).
-            VStack(spacing: BitOSTheme.Spacing.xs) {
-                Text("Or start from a template")
-                    .font(.caption)
-                    .foregroundStyle(BitOSTheme.textSecondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: BitOSTheme.Spacing.sm) {
-                        ForEach(Self.builtInTemplates, id: \.id) { template in
-                            Button {
-                                store.restore(projectJson: FrameworkBusinessCoreClient()
-                                    .memeApplyTemplate(store.projectJson, templateId: template.id))
-                                store.setNotice("Template applied — tap the text to edit it")
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Text(template.emoji).font(.system(size: 20))
-                                    Text(template.label)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(BitOSTheme.textPrimary)
-                                }
-                                .padding(.horizontal, BitOSTheme.Spacing.sm)
-                                .padding(.vertical, BitOSTheme.Spacing.xs)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(BitOSTheme.surface))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .strokeBorder(BitOSTheme.border, lineWidth: 1)
-                                )
-                            }
-                            .accessibilityLabel("Use the \(template.label) template")
-                        }
+        )
+    }
+
+    private func resumeDraftSlot(_ targetSlotId: String) {
+        guard let saved = slotStore?.loadSlot(targetSlotId) else {
+            store.setNotice("Draft could not be loaded")
+            return
+        }
+        slotId = saved.document.slotId
+        store.restore(projectJson: saved.document.projectJson)
+        if store.isVideoMode {
+            let wireEntries = store.wireClipEntries()
+            let entries = wireEntries.compactMap { entry -> (id: String, url: URL, startMs: Int64, endMs: Int64, volume: Float, lookId: String?)? in
+                guard let url = saved.assetFiles[entry.id] else { return nil }
+                return (entry.id, url, entry.startMs, entry.endMs, entry.volume, entry.lookId)
+            }
+            if !entries.isEmpty { store.restoreClips(from: entries) }
+            if store.soundtrackRow != nil, let soundUrl = saved.assetFiles["sound"],
+               let soundData = try? Data(contentsOf: soundUrl) {
+                store.restoreSoundtrack(data: soundData)
+            }
+            store.refreshGifReels()
+        } else {
+            for asset in saved.document.assets.sorted(by: { $0.id < $1.id }) {
+                if let url = saved.assetFiles[asset.id],
+                   let image = UIImage(contentsOfFile: url.path) {
+                    if store.isGifMode {
+                        store.addGifFrames([MemeEditorStore.MemeGifFrame(id: asset.id, image: image, delayMs: 100)])
+                    } else {
+                        store.addAsset(image: image)
                     }
                 }
             }
-            // MSU-062: template-first batch — one tap turns the first
-            // template into a batch whose variants share the layout.
-            if onMakeVariations != nil {
-                Button {
-                    startTemplateBatch()
-                } label: {
-                    Label(
-                        productionCopy.templateBatchAction(count: productionCopy.templateBatchCount),
-                        systemImage: AppIcons.remix
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BitOSTheme.textSecondary)
-                }
-                .accessibilityLabel(
-                    productionCopy.templateBatchAction(count: productionCopy.templateBatchCount)
-                )
-                Text(productionCopy.templateBatchExplainer)
-                    .font(.caption2)
-                    .foregroundStyle(BitOSTheme.textTertiary)
-                    .multilineTextAlignment(.center)
-            }
         }
+        store.setNotice("Draft resumed")
     }
 
     /// MSU-062: seed a batch from the first built-in template, then hand it
@@ -5647,10 +5854,7 @@ struct MemeEditorView: View {
     private var stageCardCompose: some View {
         stage
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                store.canvasBackgroundHex.flatMap { MemeEditorStore.colorHex($0) }
-                    ?? BitOSTheme.surface
-            )
+            .background(MemeStudioSurface.canvasBackdrop)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal, BitOSTheme.Spacing.base)
             .padding(.top, BitOSTheme.Spacing.xs)
@@ -5938,10 +6142,26 @@ struct MemeEditorView: View {
         VStack(alignment: .leading, spacing: BitOSTheme.Spacing.md) {
             HStack {
                 Text("More tools").font(.headline)
+                Spacer()
                 Button("Done") { showMore = false }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(BitOSTheme.accent)
             }
+            Button {
+                showMore = false
+                showExportSheet = true
+            } label: {
+                HStack(spacing: BitOSTheme.Spacing.md) {
+                    Image(systemName: AppIcons.save)
+                        .frame(width: 22)
+                    Text(publishCopy.exportAction)
+                    Spacer()
+                }
+                .foregroundStyle(hasStudioMedia ? BitOSTheme.textPrimary : BitOSTheme.textSecondary)
+            }
+            .disabled(!hasStudioMedia || store.exportState == .saving)
+            .accessibilityLabel("\(publishCopy.exportAction) — save a rendered file to this device")
+            Divider()
             let selection = Self.toolCatalog.selection(for: currentSelectionKind)
             if !selection.isEmpty {
                 Text("Selected item")

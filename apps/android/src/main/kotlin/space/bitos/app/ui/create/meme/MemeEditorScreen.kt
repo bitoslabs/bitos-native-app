@@ -2835,89 +2835,61 @@ fun MemeEditorScreen(
             .focusable()
             .onKeyEvent(editorKeyHandler),
     ) {
-        // ── Top chrome (prototype topbar: close · "Editor" · draft) ─────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = ::requestClose) {
-                Icon(AppIcons.Close, contentDescription = "Close editor", tint = BitOSColors.textPrimary)
+        // ── Single 48 dp Studio Top Bar (MemeStudioChrome.kt) ────────────
+        val headerHasMedia = activeAssetId != null ||
+            (gifFrames.isNotEmpty() || (blankGifActive && blankGifHasContent)) ||
+            (hasVideo && blankVideoHasContent) || blankDesignActive
+        val headerPublishBusy = memePublishState?.phase.let {
+            it == space.bitos.app.ui.feed.MemePublishPhase.UPLOADING ||
+                it == space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING
+        }
+        val headerRestoreIncomplete = videoMode && resumeDroppedClips > 0
+        val canPrimaryExport = headerHasMedia && !exporting && !headerPublishBusy && !headerRestoreIncomplete
+        val primaryActionLabel = if (mediaPublishViewModel != null) publishCopy.primaryAction else "Export"
+
+        fun handleModePick(mode: MemeMode) {
+            if (mode == state.project.mode) return
+            if (state.isEmpty && gifFrames.isEmpty()) {
+                state.switchMode(mode)
+            } else {
+                confirmModeSwitch = true
+                pendingModeSwitch = mode
             }
-            Spacer(Modifier.width(BitOSSpacing.sm))
-            Text(
-                "Editor",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.W600,
-                color = BitOSColors.textPrimary,
-            )
-            Spacer(Modifier.weight(1f))
-            // Publish entry (prototype "Next · post details") lives in the
-            // header beside draft save so the bottom stack stays tool-only.
-            val headerHasMedia = activeAssetId != null ||
-                (gifFrames.isNotEmpty() || (blankGifActive && blankGifHasContent)) ||
-                (hasVideo && blankVideoHasContent) || blankDesignActive
-            val headerPublishBusy = memePublishState?.phase.let {
-                it == space.bitos.app.ui.feed.MemePublishPhase.UPLOADING ||
-                    it == space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING
-            }
-            // An incompletely restored timeline must not publish — the post
-            // would be an irreversible partial video.
-            val headerRestoreIncomplete = videoMode && resumeDroppedClips > 0
-            TextButton(
-                onClick = {
-                    activePanel = null
-                    mediaPublishViewModel?.resetCompletedMemePublish()
-                    // MSU-050: the one-line explainer, shown on the first
-                    // open so the two "done" verbs are separated in words.
+        }
+
+        MemeStudioTopBar(
+            activeMode = state.project.mode,
+            canUndo = state.canUndo,
+            canRedo = state.canRedo,
+            draftSaveState = draftSaveState,
+            primaryLabel = primaryActionLabel,
+            primaryEnabled = canPrimaryExport,
+            onClose = ::requestClose,
+            onDraftStatusClick = {
+                exportStatus = when (draftSaveState) {
+                    DraftSaveState.SAVING -> "Saving draft…"
+                    DraftSaveState.SAVED -> "Draft saved ✓ — resumes from Create hub"
+                    DraftSaveState.FAILED -> "Could not save the draft — check storage; edits stay open"
+                    DraftSaveState.IDLE -> "Draft autosaves as you edit"
+                }
+            },
+            onPickMode = ::handleModePick,
+            onUndo = ::undoEdit,
+            onRedo = ::redoEdit,
+            onPrimaryAction = {
+                activePanel = null
+                if (mediaPublishViewModel != null) {
+                    mediaPublishViewModel.resetCompletedMemePublish()
                     if (!publishExplainerShown) {
                         publishExplainerShown = true
                         notices.info(publishCopy.publishExplainer)
                     }
                     showPublish = true
-                },
-                enabled = mediaPublishViewModel != null && headerHasMedia &&
-                    !headerPublishBusy && !headerRestoreIncomplete,
-                colors = ButtonDefaults.textButtonColors(contentColor = BitOSColors.primary),
-                modifier = Modifier.semantics { contentDescription = "Next — review and publish to Nostr" },
-            ) {
-                Text(publishCopy.primaryAction, fontWeight = FontWeight.W600)
-            }
-            // MSU-050/EUI-01: Save a copy is a LABELLED secondary next to
-            // the one primary — the visible words separate device export
-            // from Nostr publish without relying on glyph recognition or
-            // the first-use explainer. Reachable here and from More.
-            TextButton(
-                onClick = { showExportSheet = true },
-                enabled = (activeAssetId != null || blankDesignActive ||
-                    (gifFrames.isNotEmpty() || (blankGifActive && blankGifHasContent)) ||
-                    (hasVideo && blankVideoHasContent)) && !exporting,
-                colors = ButtonDefaults.textButtonColors(contentColor = BitOSColors.textSecondary),
-                modifier = Modifier.semantics {
-                    contentDescription = "${publishCopy.exportAction} — save a rendered file to this device"
-                },
-            ) {
-                Text(publishCopy.exportAction)
-            }
-            IconButton(
-                onClick = { exportStatus = when (draftSaveState) {
-                    DraftSaveState.SAVING -> "Saving draft…"
-                    DraftSaveState.SAVED -> "Draft saved ✓ — resumes from Create hub"
-                    DraftSaveState.FAILED -> "Could not save the draft — check storage; edits stay open"
-                    DraftSaveState.IDLE -> "Draft autosaves as you edit"
-                } },
-                modifier = Modifier.semantics { contentDescription = "Save draft" },
-            ) {
-                when (draftSaveState) {
-                    DraftSaveState.SAVING -> CircularProgressIndicator(
-                        strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = BitOSColors.primary,
-                    )
-                    DraftSaveState.FAILED -> Icon(AppIcons.Close, contentDescription = null, tint = BitOSColors.warning)
-                    else -> Icon(AppIcons.SaveDraft, contentDescription = null, tint = BitOSColors.textPrimary)
+                } else {
+                    showExportSheet = true
                 }
-            }
-        }
+            },
+        )
 
         // ── MSU-061: in-editor batch status strip ────────────────────────
         // Shown only while a batch references this project, so an operator
@@ -3122,22 +3094,58 @@ fun MemeEditorScreen(
             else -> null
         }
 
+        val layoutMetrics = space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics.current
+        var studioCategory by remember(state.project.mode) { mutableStateOf(MemeStudioCategory.MEDIA) }
+        val latestSavedSlot = remember(store, slotId) {
+            store?.listSlots()?.firstOrNull { it.slotId != slotId }
+        }
+        fun applyClassicMemeStarter() {
+            if (activeAssetId == null && !videoMode && !gifMode) {
+                state.setCanvas("1:1", "#14141A")
+            }
+            state.restore(space.bitos.core.studio.MemeTemplates.apply(state.project, "classic"))
+            exportStatus = "Classic Meme ready — tap text to edit"
+        }
+        fun applyCaptionBarStarter() {
+            if (activeAssetId == null && !videoMode && !gifMode) {
+                state.setCanvas("1:1", "#FFFFFF")
+            }
+            val id = state.addOverlay(MemeOverlayKind.TEXT, "WHEN THE BLOCK MINES")
+            if (id != null) {
+                state.updateStyle(
+                    id = id,
+                    font = MemeFontSlot.SANS,
+                    size = 52,
+                    colorIndex = 0,
+                    outline = 0,
+                    bar = true,
+                )
+                state.nudgeOverlay(id = id, dy = -0.34f)
+                editingOverlayId = id
+            }
+        }
+        fun startShortVideoStarter() {
+            if (!videoMode) {
+                state.switchMode(MemeMode.VIDEO)
+            }
+            state.setCanvas("9:16", "#0B0B0F")
+            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+        fun resumeLatestDraftStarter() {
+            val entry = latestSavedSlot ?: return
+            val loaded = store?.loadSlot(entry.slotId) ?: return
+            state.restore(loaded.document.project)
+            exportStatus = "Resumed draft: ${entry.label}"
+        }
+
         val stageArea: @Composable (Modifier) -> Unit = { stageBoxModifier ->
         val stageWidth = stagePx.width.coerceAtLeast(1)
         val stageHeight = stagePx.height.coerceAtLeast(1)
-        // Stage card: the media box and the selection rail are LAYOUT
-        // siblings (not an overlay) — the canvas smoothly gives up ~52 dp
-        // of gutter while an element is selected and the media is never
-        // covered. Coordinates stay normalized to the fitted stage box,
-        // so overlays, gestures and export are untouched by the inset.
-        Row(
-            modifier = stageBoxModifier,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Dedicated dark neutral studio backdrop (#0B0B0F) regardless of app theme
+        // so colors, outlines, and grades read accurately.
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
+            modifier = stageBoxModifier
+                .background(StudioCanvasBackdrop),
             contentAlignment = Alignment.Center,
         ) {
             val current = if (gifMode || videoMode) null else activeAsset
@@ -3203,36 +3211,35 @@ fun MemeEditorScreen(
                 )
                 }
             } else if (current == null && pinnedCanvasTerms == null && !gifMode && !videoMode) {
-                EmptyCanvasCta(
-                    state = emptyState,
-                    onPick = ::launchPicker,
-                    onBlank = { state.setCanvas("1:1", "#FFFFFF") },
+                MemeStudioEmptyState(
+                    title = emptyState.title,
+                    subtitle = emptyState.body,
+                    hasSavedDraft = latestSavedSlot != null,
+                    savedDraftLabel = latestSavedSlot?.label,
+                    onClassicMeme = ::applyClassicMemeStarter,
+                    onCaptionBar = ::applyCaptionBarStarter,
+                    onShortVideo = ::startShortVideoStarter,
+                    onPickMedia = ::launchPicker,
+                    onResumeDraft = if (latestSavedSlot != null) ::resumeLatestDraftStarter else null,
                     onTemplate = { id ->
+                        if (activeAssetId == null) state.setCanvas("1:1", "#14141A")
                         state.restore(space.bitos.core.studio.MemeTemplates.apply(state.project, id))
                         exportStatus = "Template applied — tap the text to edit it"
                     },
-                    onTemplateBatch = if (onMakeVariations != null) {
-                        { id -> seedBatchBase(id.takeIf { it.isNotBlank() }) }
-                    } else null,
-                    production = productionCopy,
                 )
             } else if (videoMode) {
-                // MEM-003c: a sound-first session (soundtrack attached, no
-                // clip) gets its own guiding copy — "Add video" seeds the
-                // timeline, "Change sound" re-opens the sound sheet.
                 val soundFirst = state.project.soundtrack != null && !hasVideo
                 val soundFirstState = remember { StudioEmptyState.decodeSoundFirst() }
-                EmptyCanvasCta(
-                    state = if (soundFirst) soundFirstState else emptyState,
-                    onPick = ::launchPicker,
-                    onBlank = if (soundFirst) {
-                        { activePanel = MemeEditorPanel.SOUND }
-                    } else {
-                        {
-                            activePanel = null
-                            showBlankCreate = true
-                        }
-                    },
+                MemeStudioEmptyState(
+                    title = if (soundFirst) soundFirstState.title else emptyState.title,
+                    subtitle = if (soundFirst) soundFirstState.body else emptyState.body,
+                    hasSavedDraft = latestSavedSlot != null,
+                    savedDraftLabel = latestSavedSlot?.label,
+                    onClassicMeme = ::applyClassicMemeStarter,
+                    onCaptionBar = ::applyCaptionBarStarter,
+                    onShortVideo = ::startShortVideoStarter,
+                    onPickMedia = ::launchPicker,
+                    onResumeDraft = if (latestSavedSlot != null) ::resumeLatestDraftStarter else null,
                     onTemplate = { id ->
                         state.restore(space.bitos.core.studio.MemeTemplates.apply(state.project, id))
                         exportStatus = "Template applied — tap the text to edit it"
@@ -3297,13 +3304,16 @@ fun MemeEditorScreen(
                     }
                 }
             } else if (gifMode && gifFrames.isEmpty()) {
-                EmptyCanvasCta(
-                    state = emptyState,
-                    onPick = ::launchPicker,
-                    onBlank = {
-                        activePanel = null
-                        showBlankGifCreate = true
-                    },
+                MemeStudioEmptyState(
+                    title = emptyState.title,
+                    subtitle = emptyState.body,
+                    hasSavedDraft = latestSavedSlot != null,
+                    savedDraftLabel = latestSavedSlot?.label,
+                    onClassicMeme = ::applyClassicMemeStarter,
+                    onCaptionBar = ::applyCaptionBarStarter,
+                    onShortVideo = ::startShortVideoStarter,
+                    onPickMedia = ::launchPicker,
+                    onResumeDraft = if (latestSavedSlot != null) ::resumeLatestDraftStarter else null,
                     onBrowseGifs = {
                         activePanel = null
                         showGifBrowse = true
@@ -3571,47 +3581,38 @@ fun MemeEditorScreen(
                     }
                 }
             }
-        }
-            // Selection action rail — a LAYOUT sibling in the trailing
-            // gutter (animated width): per-ELEMENT actions live beside
-            // the element, per-PROJECT actions stay in the bottom bars,
-            // and toggling a selection never covers or shifts the media.
-            // Basic editor only (the suite dock keeps its own chrome).
-            // The rail recedes while a drag/pinch/twist is in flight so
-            // direct manipulation owns the visual focus; precision
-            // fine-tuning opens the standard tool sheet instead of
-            // stacking another panel over the canvas.
+            // Floating Selection Context Bar anchored right above the dock
+            // whenever an overlay is selected and not inline text-editing.
+            val activeSelection = state.project.overlays.firstOrNull { it.id == state.selectedOverlayId }
             if (!suiteActive) {
-                AnimatedVisibility(
-                    visible = editingOverlayId == null &&
-                        state.project.overlays.any { it.id == state.selectedOverlayId },
-                    enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                    exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
-                ) {
-                    state.project.overlays.firstOrNull { it.id == state.selectedOverlayId }?.let { selected ->
-                        SelectionControlsRail(
-                            isText = selected.kind != MemeOverlayKind.STICKER &&
-                                selected.kind != MemeOverlayKind.IMAGE,
-                            showTiming = videoMode,
-                            dimmed = state.gestureActive,
-                            onEdit = { editingOverlayId = selected.id },
-                            onTiming = { advancedTextId = selected.id },
-                            onDuplicate = {
-                                state.duplicateOverlay(selected.id) ?: run {
-                                    exportStatus = "Overlay limit reached (${MemeProjectContract.MAX_OVERLAYS})"
-                                }
-                            },
-                            onForward = { state.moveOverlay(selected.id, +1) },
-                            onBackward = { state.moveOverlay(selected.id, -1) },
-                            onPrecision = { showPrecision = true },
-                            onDelete = {
-                                state.removeOverlay(selected.id)
-                                // MSU-041: reversible → offer Undo, no dialog.
-                                notices.undoable("Overlay removed")
-                            },
-                        )
-                    }
-                }
+                MemeSelectionContextBar(
+                    visible = editingOverlayId == null && activeSelection != null,
+                    isText = activeSelection != null &&
+                        activeSelection.kind != MemeOverlayKind.STICKER &&
+                        activeSelection.kind != MemeOverlayKind.IMAGE,
+                    showTiming = videoMode,
+                    dimmed = state.gestureActive,
+                    onEdit = { activeSelection?.let { editingOverlayId = it.id } },
+                    onDuplicate = {
+                        activeSelection?.let { selected ->
+                            state.duplicateOverlay(selected.id) ?: run {
+                                exportStatus = "Overlay limit reached (${MemeProjectContract.MAX_OVERLAYS})"
+                            }
+                        }
+                    },
+                    onLayerUp = { activeSelection?.let { state.moveOverlay(it.id, +1) } },
+                    onLayerDown = { activeSelection?.let { state.moveOverlay(it.id, -1) } },
+                    onTiming = { activeSelection?.let { advancedTextId = it.id } },
+                    onDelete = {
+                        activeSelection?.let { selected ->
+                            state.removeOverlay(selected.id)
+                            notices.undoable("Overlay removed")
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp, start = 8.dp, end = 8.dp),
+                )
             }
         }
 
@@ -3678,39 +3679,173 @@ fun MemeEditorScreen(
         }
         }
 
-        if (suiteActive) {
-            // MSU-013: the mode pill + undo/redo live in ONE place. Suite
-            // mode shows the same row, so the pair is never duplicated
-            // (it previously existed only inside the dock).
-            ModePillsRow(
-                activeMode = state.project.mode,
-                canUndo = state.canUndo,
-                canRedo = state.canRedo,
-                onPickMode = { mode ->
-                    if (mode == state.project.mode) return@ModePillsRow
-                    if (state.isEmpty && gifFrames.isEmpty()) {
-                        state.switchMode(mode)
+        fun isCategoryEnabled(category: MemeStudioCategory): Boolean = when (category) {
+            MemeStudioCategory.MEDIA -> true
+            MemeStudioCategory.TEXT, MemeStudioCategory.STICKERS -> state.canAddOverlay
+            MemeStudioCategory.AUDIO -> videoMode && hasVideo
+            MemeStudioCategory.STYLE -> looksEnabled || true
+            MemeStudioCategory.TIMELINE -> (videoMode && hasVideo) || gifMode
+        }
+
+        fun onCompactCategoryTap(category: MemeStudioCategory) {
+            studioCategory = category
+            when (category) {
+                MemeStudioCategory.MEDIA -> launchPicker()
+                MemeStudioCategory.TEXT -> startTextCompose()
+                MemeStudioCategory.STICKERS -> {
+                    drawMode = false
+                    activePanel = MemeEditorPanel.STICKERS
+                }
+                MemeStudioCategory.AUDIO -> {
+                    drawMode = false
+                    activePanel = MemeEditorPanel.SOUND
+                }
+                MemeStudioCategory.STYLE -> {
+                    if (looksEnabled) {
+                        drawMode = false
+                        activePanel = MemeEditorPanel.FX
                     } else {
-                        confirmModeSwitch = true
-                        pendingModeSwitch = mode
+                        activePanel = null
+                        drawMode = !drawMode
                     }
-                },
-                onAddClip = {
-                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                },
-                onAddImage = {
-                    layerPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-                onUndo = ::undoEdit,
-                onRedo = ::redoEdit,
-            )
+                }
+                MemeStudioCategory.TIMELINE -> {
+                    if (videoMode && hasVideo) {
+                        suiteMode = true
+                    } else if (gifMode) {
+                        showBlankGifCreate = true
+                    }
+                }
+            }
+        }
+
+        val activeCompactCategory: MemeStudioCategory? = when {
+            activePanel == MemeEditorPanel.STICKERS -> MemeStudioCategory.STICKERS
+            activePanel == MemeEditorPanel.SOUND -> MemeStudioCategory.AUDIO
+            activePanel == MemeEditorPanel.FX -> MemeStudioCategory.STYLE
+            activePanel == MemeEditorPanel.MEME -> MemeStudioCategory.TEXT
+            drawMode -> MemeStudioCategory.STYLE
+            suiteActive -> MemeStudioCategory.TIMELINE
+            else -> null
+        }
+
+        val mediaTimelineBar: @Composable () -> Unit = {
+            if (gifMode && gifFrames.isNotEmpty()) {
+                GifFrameTray(
+                    frames = gifFrames,
+                    activeIndex = gifPreviewIndex.coerceIn(0, (gifFrames.size - 1).coerceAtLeast(0)),
+                    uniformDelayMs = gifUniformDelayMs,
+                    onPickFrame = { gifPreviewIndex = it },
+                    onReorder = { from, to ->
+                        if (from != to && from in gifFrames.indices && to in gifFrames.indices) {
+                            val frame = gifFrames.removeAt(from)
+                            val delay = gifDelays.removeAt(from)
+                            gifFrames.add(to.coerceIn(0, gifFrames.size), frame)
+                            gifDelays.add(to.coerceIn(0, gifDelays.size), delay)
+                            gifPreviewIndex = to
+                        }
+                    },
+                    onDelayChange = { gifUniformDelayMs = it },
+                )
+            } else if (videoMode && hasVideo) {
+                TimelineStrip(
+                    clips = videoClips.toList(),
+                    selectedClipIndex = selectedClipIndex,
+                    positionMsProvider = { videoPositionMs },
+                    totalMs = timelineDurationMs,
+                    remainingMs = timelineRemainingMs,
+                    profile = videoPublishProfile,
+                    onProfile = { next ->
+                        if (timelineDurationMs > next.maxTimelineMs) {
+                            exportStatus = "Trim the timeline before switching to ${next.label}"
+                        } else {
+                            videoPublishProfile = next
+                        }
+                    },
+                    onSelectClip = { selectedClipIndex = it },
+                    onSplit = ::splitAtPlayhead,
+                    onDelete = {
+                        if (videoClips.size > 1) {
+                            removeClip(selectedClipIndex)
+                            notices.undoable("Clip deleted")
+                        } else {
+                            exportStatus = "Keep at least one clip"
+                        }
+                    },
+                    onMute = {
+                        videoClips.getOrNull(selectedClipIndex)?.let { clip ->
+                            state.beginClipsEdit()
+                            videoClips[selectedClipIndex] = clip.copy(
+                                volume = if (clip.volume == 0f) 1f else 0f,
+                            )
+                            syncWireClips()
+                            exportStatus = if (clip.volume == 0f) "Clip sound on" else "Clip muted"
+                        }
+                    },
+                    onSpeed = {
+                        activePanel = null
+                        showSpeed = true
+                    },
+                    onLayer = { showLayers = true },
+                    transport = videoTransport,
+                    onSetCover = { timelineMs ->
+                        val mapped = timelineToMedia(timelineMs) ?: return@TimelineStrip
+                        val projectAtCapture = state.project
+                        scope.launch {
+                            val jpeg = withContext(Dispatchers.IO) {
+                                MemeVideoExport.captureCoverJpeg(
+                                    context = context,
+                                    clipBytes = mapped.first.bytes,
+                                    positionMs = mapped.second,
+                                    timelineMs = timelineMs,
+                                    project = projectAtCapture,
+                                    imageAssets = imageAssetUris,
+                                    gifReels = gifReels.toMap(),
+                                    effectiveLookId = mapped.first.lookId ?: projectAtCapture.lookId,
+                                )
+                            }
+                            if (jpeg == null) {
+                                exportStatus = "Cover capture failed"
+                            } else if (state.project != projectAtCapture) {
+                                return@launch
+                            } else {
+                                coverPreview = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                                coverProjectAtCapture = projectAtCapture
+                                coverUploading = true
+                                mediaPublishViewModel?.uploadMemeCover(jpeg) { url ->
+                                    coverUploading = false
+                                    if (state.project != projectAtCapture) return@uploadMemeCover
+                                    coverThumbUrl = url
+                                    if (url == null) exportStatus = "Cover upload failed"
+                                }
+                            }
+                        }
+                    },
+                )
+            } else if (!videoMode && !gifMode && assets.size > 1) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = BitOSSpacing.base),
+                    horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+                ) {
+                    rowItems(assets, key = { it.id }) { asset ->
+                        TrayTile(
+                            asset = asset,
+                            active = asset.id == activeAssetId,
+                            onClick = { activeAssetId = asset.id },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (suiteActive) {
             stageArea(
                 Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.sm),
+                    .fillMaxWidth(),
             )
             if (drawMode) penControls()
             TimelineWorkspace(
@@ -3738,252 +3873,207 @@ fun MemeEditorScreen(
                 exporting = exporting,
                 onClose = { suiteMode = false },
             )
-        } else {
-            // Give spare height to the preview, keeping editing controls next to the action bar.
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
-            val previewHeight = (maxHeight - 240.dp).coerceAtLeast(180.dp)
-            val imagePreviewHeight = (maxHeight - 190.dp).coerceAtLeast(180.dp)
-            if (editingOverlayId != null) {
-                // IG-style compose mode: the canvas flexes above the IME and
-                // the typing controls own the bottom — no scrolling, so the
-                // on-canvas field and Done stay reachable (MUX-03 rule).
-                // imePadding THEN navigationBarsPadding: consumed insets
-                // chain, so the bar never double-pads the region the
-                // keyboard already covers (the gap bug).
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .imePadding()
-                        .navigationBarsPadding(),
-                ) {
-                    stageArea(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(horizontal = BitOSSpacing.base)
-                            .clip(RoundedCornerShape(16.dp)),
-                    )
-                    state.project.overlays.firstOrNull { it.id == editingOverlayId }?.let { editing ->
-                        TextComposeBar(
-                            overlay = editing,
-                            onFont = { state.updateStyle(editing.id, font = it) },
-                            onColor = { state.updateStyle(editing.id, colorIndex = it) },
-                            onOutline = { state.updateStyle(editing.id, outline = it) },
-                            onBar = { state.updateStyle(editing.id, bar = it) },
-                            onShadow = { state.updateStyle(editing.id, shadow = it) },
-                            onMore = { showAdvancedText = true },
-                            onDone = ::finishTextEditing,
-                        )
-                    }
-                }
-            } else {
+        } else if (editingOverlayId != null) {
+            // IG-style compose mode: canvas flexes above IME and typing controls own the bottom.
             Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding(),
             ) {
                 stageArea(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.xs)
-                        .clip(RoundedCornerShape(16.dp)),
+                        .weight(1f),
                 )
-                val dockBorder = BitOSColors.border.copy(alpha = 0.45f)
-                androidx.compose.material3.Surface(
-                    color = BitOSColors.surfaceElevated.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .drawBehind {
-                                drawLine(
-                                    color = dockBorder,
-                                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                                    end = androidx.compose.ui.geometry.Offset(size.width, 0f),
-                                    strokeWidth = 1.dp.toPx(),
-                                )
-                            }
-                            .padding(top = BitOSSpacing.xs),
-                    ) {
-                        ModePillsRow(
-                    activeMode = state.project.mode,
-                    canUndo = state.canUndo,
-                    canRedo = state.canRedo,
-                    onPickMode = { mode ->
-                        if (mode == state.project.mode) return@ModePillsRow
-                        if (state.isEmpty && gifFrames.isEmpty()) {
-                            state.switchMode(mode)
-                        } else {
-                            confirmModeSwitch = true
-                            pendingModeSwitch = mode
-                        }
-                    },
-                    onAddClip = {
-                        videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                    },
-                    onAddImage = {
-                        // launchPicker() is video-mode-aware (clips) — the
-                        // inline image button always means IMAGES: frames in
-                        // GIF mode, background/stack in IMAGE mode, and
-                        // LAYERS in VIDEO (the layer picker binds overlays).
-                        when {
-                            videoMode -> layerPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                            gifMode -> gifPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                            )
-                            else -> picker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        }
-                    },
-                    onUndo = ::undoEdit,
-                    onRedo = ::redoEdit,
-                )
-                // MSU-010: the FIVE creator tools (shared catalogue) + More.
-                // The shipped shell rendered two overlapping bars here
-                // (QuickToolsRow's 7 chips AND PerModeBar's 6) with one
-                // panel reachable from three of them; this is the single bar.
-                EditorToolBar(
-                    mode = state.project.mode,
-                    activeSheetId = activeToolSheetId,
-                    moreOpen = showMore,
-                    drawActive = drawMode,
-                    enabled = { tool -> toolEnabled(tool) },
-                    onTool = { tool -> onTool(tool) },
-                    onMore = { showMore = true },
-                )
-                if (drawMode) penControls()
-        if (gifMode) {
-            GifFrameTray(
-                frames = gifFrames,
-                activeIndex = gifPreviewIndex.coerceIn(0, (gifFrames.size - 1).coerceAtLeast(0)),
-                uniformDelayMs = gifUniformDelayMs,
-                onPickFrame = { gifPreviewIndex = it },
-                onReorder = { from, to ->
-                    if (from != to && from in gifFrames.indices && to in gifFrames.indices) {
-                        val frame = gifFrames.removeAt(from)
-                        val delay = gifDelays.removeAt(from)
-                        gifFrames.add(to.coerceIn(0, gifFrames.size), frame)
-                        gifDelays.add(to.coerceIn(0, gifDelays.size), delay)
-                        gifPreviewIndex = to
-                    }
-                },
-                onDelayChange = { gifUniformDelayMs = it },
-            )
-        } else if (videoMode) {
-            // The compact prototype uses the timeline itself as the clip
-            // source strip. Clip/layer insertion remains in Timeline so the
-            // basic editor does not render two competing timelines.
-        } else {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = BitOSSpacing.base),
-            horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
-        ) {
-            rowItems(assets, key = { it.id }) { asset ->
-                TrayTile(
-                    asset = asset,
-                    active = asset.id == activeAssetId,
-                    onClick = { activeAssetId = asset.id },
-                )
-            }
-            // Adding lives in the mode row beside undo (single source-add
-            // affordance) — the tray only selects among what exists.
-        }
-        }
-                if (videoMode && hasVideo) {
-                    TimelineStrip(
-                        clips = videoClips.toList(),
-                        selectedClipIndex = selectedClipIndex,
-                        positionMsProvider = { videoPositionMs },
-                        totalMs = timelineDurationMs,
-                        remainingMs = timelineRemainingMs,
-                        profile = videoPublishProfile,
-                        onProfile = { next ->
-                            if (timelineDurationMs > next.maxTimelineMs) {
-                                exportStatus = "Trim the timeline before switching to ${next.label}"
-                            } else {
-                                videoPublishProfile = next
-                            }
-                        },
-                        onSelectClip = { selectedClipIndex = it },
-                        onSplit = ::splitAtPlayhead,
-                        onDelete = {
-                            if (videoClips.size > 1) {
-                                removeClip(selectedClipIndex)
-                                notices.undoable("Clip deleted")
-                            } else {
-                                exportStatus = "Keep at least one clip"
-                            }
-                        },
-                        onMute = {
-                            videoClips.getOrNull(selectedClipIndex)?.let { clip ->
-                                state.beginClipsEdit()
-                                videoClips[selectedClipIndex] = clip.copy(
-                                    volume = if (clip.volume == 0f) 1f else 0f,
-                                )
-                                syncWireClips()
-                                exportStatus = if (clip.volume == 0f) "Clip sound on" else "Clip muted"
-                            }
-                        },
-                        onSpeed = {
-                            activePanel = null
-                            showSpeed = true
-                        },
-                        onLayer = { showLayers = true },
-                        transport = videoTransport,
-                        onSetCover = { timelineMs ->
-                            val mapped = timelineToMedia(timelineMs) ?: return@TimelineStrip
-                            val projectAtCapture = state.project
-                            scope.launch {
-                                val jpeg = withContext(Dispatchers.IO) {
-                                    MemeVideoExport.captureCoverJpeg(
-                                        context = context,
-                                        clipBytes = mapped.first.bytes,
-                                        positionMs = mapped.second,
-                                        timelineMs = timelineMs,
-                                        project = projectAtCapture,
-                                        imageAssets = imageAssetUris,
-                                        gifReels = gifReels.toMap(),
-                                        effectiveLookId = mapped.first.lookId ?: projectAtCapture.lookId,
-                                    )
-                                }
-                                if (jpeg == null) {
-                                    exportStatus = "Cover capture failed"
-                                } else if (state.project != projectAtCapture) {
-                                    return@launch
-                                } else {
-                                    coverPreview = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-                                    coverProjectAtCapture = projectAtCapture
-                                    coverUploading = true
-                                    mediaPublishViewModel?.uploadMemeCover(jpeg) { url ->
-                                        coverUploading = false
-                                        if (state.project != projectAtCapture) return@uploadMemeCover
-                                        coverThumbUrl = url
-                                        if (url == null) exportStatus = "Cover upload failed"
-                                    }
-                                }
-                            }
-                        },
+                state.project.overlays.firstOrNull { it.id == editingOverlayId }?.let { editing ->
+                    TextComposeBar(
+                        overlay = editing,
+                        onFont = { state.updateStyle(editing.id, font = it) },
+                        onColor = { state.updateStyle(editing.id, colorIndex = it) },
+                        onOutline = { state.updateStyle(editing.id, outline = it) },
+                        onBar = { state.updateStyle(editing.id, bar = it) },
+                        onShadow = { state.updateStyle(editing.id, shadow = it) },
+                        onMore = { showAdvancedText = true },
+                        onDone = ::finishTextEditing,
                     )
                 }
-                Spacer(Modifier.height(BitOSSpacing.xs))
+            }
+        } else {
+            when (layoutMetrics.layoutClass) {
+                space.bitos.app.ui.designsystem.BitOSLayoutClass.COMPACT -> {
+                    // COMPACT (< 600 dp): Vertical stack (48dp Top Bar → Dark Stage Canvas → Context Bar → Unified Dock)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        stageArea(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                        if (drawMode) penControls()
+                        mediaTimelineBar()
+                        MemeStudioDock(
+                            mode = state.project.mode,
+                            activeCategory = activeCompactCategory,
+                            drawActive = drawMode,
+                            moreOpen = showMore,
+                            isEnabled = ::isCategoryEnabled,
+                            onSelectCategory = ::onCompactCategoryTap,
+                            onMore = { showMore = true },
+                        )
+                    }
                 }
+                space.bitos.app.ui.designsystem.BitOSLayoutClass.MEDIUM -> {
+                    // MEDIUM (600–839 dp — Z Fold / Flip / Landscape): 58% Dark Stage Canvas + 42% Side Tool Panel
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight(),
+                        ) {
+                            stageArea(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            )
+                            if (drawMode) penControls()
+                            mediaTimelineBar()
+                        }
+                        MemeStudioSideInspector(
+                            mode = state.project.mode,
+                            activeCategory = studioCategory,
+                            showCategoryChips = true,
+                            drawActive = drawMode,
+                            hasVideo = hasVideo,
+                            hasMedia = headerHasMedia,
+                            canAddOverlay = state.canAddOverlay,
+                            onSelectCategory = { studioCategory = it },
+                            onPickMedia = ::launchPicker,
+                            onAddImageLayer = {
+                                layerPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onOpenCrop = { showCanvas = true },
+                            onOpenLayers = { showLayers = true },
+                            onOpenGifBrowse = { showGifBrowse = true },
+                            onAddText = ::startTextCompose,
+                            onOpenCaptions = { activePanel = MemeEditorPanel.MEME },
+                            onOpenStickers = { activePanel = MemeEditorPanel.STICKERS },
+                            onOpenSoundtrack = { activePanel = MemeEditorPanel.SOUND },
+                            onOpenSfx = { showSfx = true },
+                            onOpenVolume = { showVolume = true },
+                            onOpenLooks = { activePanel = MemeEditorPanel.FX },
+                            onToggleDraw = {
+                                activePanel = null
+                                drawMode = !drawMode
+                            },
+                            onOpenTimeline = { suiteMode = true },
+                            onOpenTrim = { showTrim = true },
+                            onOpenSpeed = { showSpeed = true },
+                            onSplitClip = ::splitAtPlayhead,
+                            onOpenExportCopy = { showExportSheet = true },
+                            onOpenMore = { showMore = true },
+                            modifier = Modifier.weight(0.42f),
+                        )
+                    }
+                }
+                space.bitos.app.ui.designsystem.BitOSLayoutClass.EXPANDED -> {
+                    // EXPANDED (>= 840 dp — Galaxy Tab / S-Note / large unfolded):
+                    // 68dp Left Tool Rail + Center Dark Stage Canvas + 320dp Right Live Inspector + Bottom Timeline
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            MemeStudioToolRail(
+                                mode = state.project.mode,
+                                activeCategory = studioCategory,
+                                drawActive = drawMode,
+                                moreOpen = showMore,
+                                isEnabled = ::isCategoryEnabled,
+                                onSelectCategory = { cat ->
+                                    studioCategory = cat
+                                    if (cat == MemeStudioCategory.TIMELINE && videoMode && hasVideo) {
+                                        suiteMode = true
+                                    }
+                                },
+                                onMore = { showMore = true },
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            ) {
+                                stageArea(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                )
+                                if (drawMode) penControls()
+                            }
+                            MemeStudioSideInspector(
+                                mode = state.project.mode,
+                                activeCategory = studioCategory,
+                                showCategoryChips = false,
+                                drawActive = drawMode,
+                                hasVideo = hasVideo,
+                                hasMedia = headerHasMedia,
+                                canAddOverlay = state.canAddOverlay,
+                                onSelectCategory = { studioCategory = it },
+                                onPickMedia = ::launchPicker,
+                                onAddImageLayer = {
+                                    layerPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                onOpenCrop = { showCanvas = true },
+                                onOpenLayers = { showLayers = true },
+                                onOpenGifBrowse = { showGifBrowse = true },
+                                onAddText = ::startTextCompose,
+                                onOpenCaptions = { activePanel = MemeEditorPanel.MEME },
+                                onOpenStickers = { activePanel = MemeEditorPanel.STICKERS },
+                                onOpenSoundtrack = { activePanel = MemeEditorPanel.SOUND },
+                                onOpenSfx = { showSfx = true },
+                                onOpenVolume = { showVolume = true },
+                                onOpenLooks = { activePanel = MemeEditorPanel.FX },
+                                onToggleDraw = {
+                                    activePanel = null
+                                    drawMode = !drawMode
+                                },
+                                onOpenTimeline = { suiteMode = true },
+                                onOpenTrim = { showTrim = true },
+                                onOpenSpeed = { showSpeed = true },
+                                onSplitClip = ::splitAtPlayhead,
+                                onOpenExportCopy = { showExportSheet = true },
+                                onOpenMore = { showMore = true },
+                                modifier = Modifier.width(320.dp),
+                            )
+                        }
+                        if (videoMode || gifMode) {
+                            HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+                            mediaTimelineBar()
+                        }
+                    }
                 }
             }
-            }
-            }
-            // While composing, the typing dock owns the bottom — the tool
-            // bar and status line would squeeze between it and the keyboard.
-            if (editingOverlayId == null) {
-                // MSU-012: selection actions live in the vertical rail
-                // beside the selected element (one affordance, never both a
-                // rail and a row); clip/frame actions join with W2.
-                statusLine()
-            }
+            statusLine()
         }
 
         if (showExportSheet) {
@@ -4245,12 +4335,28 @@ fun MemeEditorScreen(
                         .padding(horizontal = BitOSSpacing.base)
                         .padding(bottom = BitOSSpacing.lg),
                 ) {
-                    Text(
-                        "More tools",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.W700,
-                        modifier = Modifier.padding(bottom = BitOSSpacing.sm),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = BitOSSpacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "More tools",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.W700,
+                        )
+                        space.bitos.app.ui.designsystem.AppChip(
+                            text = publishCopy.exportAction,
+                            leadingIcon = AppIcons.Download,
+                            enabled = headerHasMedia && !exporting,
+                            onClick = {
+                                showMore = false
+                                showExportSheet = true
+                            },
+                        )
+                    }
                     MoreToolsSheetContent(
                         mode = state.project.mode,
                         selectionKind = currentSelectionKind,
@@ -7696,6 +7802,7 @@ private fun Modifier.stageGestures(
     stageHeightPx: () -> Int,
     deleteTapRadiusPx: () -> Float,
     onEditSelectedText: (String) -> Unit = {},
+    onSnapGuide: (Boolean, Boolean) -> Unit = { _, _ -> },
 ): Modifier = pointerInput(state) {
     awaitEachGesture {
         val down = awaitFirstDown()
@@ -7712,9 +7819,13 @@ private fun Modifier.stageGestures(
             if (moved) {
                 state.selectedOverlayId?.let { id ->
                     state.project.overlays.firstOrNull { it.id == id }?.let { current ->
+                        val rawX = current.x + pan.x / stageWidthPx()
+                        val rawY = current.y + pan.y / stageHeightPx()
+                        val snap = computeCenterSnap(rawX, rawY)
+                        onSnapGuide(snap.snapX, snap.snapY)
                         state.gestureUpdate(
-                            x = current.x + pan.x / stageWidthPx(),
-                            y = current.y + pan.y / stageHeightPx(),
+                            x = snap.x,
+                            y = snap.y,
                             scale = current.scale * zoom,
                             rotationDeg = current.rotationDeg + rotation,
                         )
@@ -7725,6 +7836,7 @@ private fun Modifier.stageGestures(
                 if (change.positionChanged()) change.consume()
             }
             if (!event.changes.any { it.pressed }) {
+                onSnapGuide(false, false)
                 if (!moved) {
                     // Tap: delete handle first, then hit-test select/deselect.
                     val selected = state.project.overlays
@@ -7762,6 +7874,7 @@ private fun Modifier.stageGestures(
                 break
             }
         }
+        onSnapGuide(false, false)
         state.endGesture()
         tappedDeleteId?.let { state.removeOverlay(it) }
     }
@@ -7779,6 +7892,8 @@ internal fun StageGestures(
     val w = rememberUpdatedState(stageWidthPx)
     val h = rememberUpdatedState(stageHeightPx)
     val r = rememberUpdatedState(tapRadius)
+    var snapX by remember { mutableStateOf(false) }
+    var snapY by remember { mutableStateOf(false) }
     // pointerInput keys on state; the callback stays fresh across
     // recompositions without restarting the gesture coroutine.
     val editCallback = rememberUpdatedState(onEditSelectedText)
@@ -7791,8 +7906,14 @@ internal fun StageGestures(
                 stageHeightPx = { h.value },
                 deleteTapRadiusPx = { r.value },
                 onEditSelectedText = { editCallback.value(it) },
+                onSnapGuide = { sx, sy ->
+                    snapX = sx
+                    snapY = sy
+                },
             ),
-    )
+    ) {
+        StageAlignmentGuides(snapX = snapX, snapY = snapY)
+    }
 }
 
 private fun fontSlotFamily(slot: MemeFontSlot): FontFamily = when (slot) {

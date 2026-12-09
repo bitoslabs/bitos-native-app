@@ -92,3 +92,28 @@ Boundaries are exact: 599 → `COMPACT`, 600 → `MEDIUM`, 839 → `MEDIUM`, 840
 1. Read layout metrics from `LocalBitOSLayoutMetrics` (Android) or `\.bitosLayoutMetrics` (iOS); never hardcode a device width.
 2. Cap text columns at 680 dp/pt via the frame helper.
 3. Test at 599 / 600 / 839 / 840 and in a landscape + split-screen case.
+
+---
+
+## 5. Meme Studio UX-UI Architecture
+
+Meme Studio uses one shared visual and interaction model across Android (`apps/android/.../ui/create/meme/MemeStudio*.kt`) and iOS (`apps/ios/BitOS/Features/Create/MemeStudio*.swift`).
+
+- **Single 48 dp/pt Studio Top Bar (`MemeStudioChrome`):**
+  - Left: `✕` Close (auto-saves draft silently) + subtle `Saved ✓` / saving status badge.
+  - Center: Compact `[Video · GIF · Image]` segmented pill + compact `↩ Undo / ↪ Redo` buttons (shown whenever history exists).
+  - Right: One primary BitOS accent pill (`Next` / `Export`) opening the export/publish flow.
+- **Dark Neutral Studio Canvas (`#0B0B0F`):**
+  - The stage canvas always renders on `Color(0xFF0B0B0F)` (`StudioCanvasBackdrop` / `MemeStudioSurface.canvasBackdrop`) regardless of Light/Dark app theme so outlines, colors, and grades read accurately.
+  - Maximize canvas height on compact phones (~65–72%).
+- **Floating Selection Context Bar & Center-Snap Guides (`MemeStudioContextBar`):**
+  - When an overlay is selected (and not inline text-editing), show a compact floating pill above the dock with `>= 40 dp/pt` hit targets: `Edit` (text), `Duplicate`, `Layer ↑/↓`, `Timing` (Android video mode), and `Delete`. The bar recedes during active drag gestures.
+  - Dragging an overlay within `±0.025` normalized stage units of 50% X or 50% Y snaps to center and renders crisp `1 dp/pt` BitOS accent (`#F7931A`) alignment hairlines.
+- **Unified 6-Category Tool Dock (`MemeStudioDock`):**
+  - Consolidates all tools into 6 scannable categories: `Media`, `Text`, `Stickers`, `Audio`, `Style`, and `Timeline` (in Video/GIF modes), plus a `More` overflow for secondary actions (Batch, Shortcuts, Save copy).
+- **1-Tap Meme Starter Templates (`MemeStudioTemplates`):**
+  - Empty stage renders a 2×2 dark-framed starter grid: `Classic Meme` (top + bottom bold outlined Impact text), `Caption Bar` (top banner caption layout), `Short Video / Bitz` (switches to 9:16 video), and `Resume Draft` (when a saved draft exists) or `Pick Media`.
+- **Adaptive Workspace Layout (`LocalBitOSLayoutMetrics` / `\.bitosLayoutMetrics`):**
+  - `COMPACT` (`< 600`): Vertical stack (48 dp/pt Top Bar → Dark Stage Canvas → Floating Context Bar → Unified Dock).
+  - `MEDIUM` (`600–839`, Foldables / Flip / iPhone Duo / Split View): Side-by-side 58% Dark Stage Canvas (left) + 42% Live Inspector / Tool Panel (right).
+  - `EXPANDED` (`>= 840`, Tablets / S-Note / iPad Pro): 68 dp/pt Left Tool Rail + Live Center Dark Stage Canvas + 320 dp/pt Right Live Inspector + full-width bottom Timeline (in Video/GIF modes).
