@@ -111,16 +111,19 @@ struct BitosSearchField: View {
         self.size = size
     }
 
+    private var isFocused: Bool { focus?.wrappedValue == true }
+
     var body: some View {
         HStack(spacing: BitOSTheme.Spacing.sm) {
             AppIcons.image(for: AppIcons.search)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(BitOSTheme.textSecondary)
+                .foregroundStyle(isFocused ? BitOSTheme.accent : BitOSTheme.textTertiary)
                 .accessibilityHidden(true)
             TextField("Search", text: $text, prompt: Text(placeholder).foregroundStyle(BitOSTheme.textTertiary))
                 .bitosFocused(focus)
                 .font(size.font)
                 .foregroundStyle(BitOSTheme.textPrimary)
+                .tint(BitOSTheme.accent)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
@@ -129,12 +132,14 @@ struct BitosSearchField: View {
                     text = ""
                 } label: {
                     AppIcons.image(for: AppIcons.close)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(BitOSTheme.textTertiary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(BitOSTheme.textSecondary)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(BitOSTheme.surfaceOverlay))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
                 .accessibilityLabel("Clear search")
             }
         }
@@ -147,8 +152,13 @@ struct BitosSearchField: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(focus?.wrappedValue == true ? BitOSTheme.accent : BitOSTheme.divider)
+                .strokeBorder(
+                    isFocused ? BitOSTheme.accent : BitOSTheme.border,
+                    lineWidth: isFocused ? 1.5 : 1
+                )
         )
+        .animation(.easeOut(duration: 0.16), value: isFocused)
+        .animation(.easeOut(duration: 0.14), value: text.isEmpty)
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import space.bitos.app.ui.theme.BitOSRadius
 import space.bitos.app.ui.theme.bitOSColors
@@ -37,6 +38,7 @@ fun AppChip(
     brand: Boolean = false,
     enabled: Boolean = true,
     tint: Color? = null,
+    leadingIcon: ImageVector? = null,
     onClick: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
 ) {
@@ -49,7 +51,7 @@ fun AppChip(
     val content = when {
         tint != null -> tint
         active -> colors.background
-        brand -> colors.primaryDark
+        brand -> colors.textLink
         else -> colors.textSecondary
     }
     val border = when {
@@ -68,8 +70,16 @@ fun AppChip(
             .then(if (onClick != null && enabled) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(start = 12.dp, end = if (onRemove != null) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,

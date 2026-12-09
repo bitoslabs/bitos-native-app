@@ -13,6 +13,7 @@ struct AppChip: View {
     /// Text tint override for semantic chips (e.g. accent for hashtags);
     /// nil keeps the role default.
     var tint: Color? = nil
+    var leadingSymbol: String? = nil
     var onClick: (() -> Void)? = nil
     var onRemove: (() -> Void)? = nil
 
@@ -36,7 +37,11 @@ struct AppChip: View {
     }
 
     var body: some View {
-        HStack(spacing: BitOSTheme.Spacing.xs) {
+        HStack(spacing: 6) {
+            if let leadingSymbol {
+                AppIcons.image(for: leadingSymbol)
+                    .font(.system(size: 11, weight: .bold))
+            }
             Text(title)
                 .font(BitOSType.labelMedium)
                 .lineLimit(1)

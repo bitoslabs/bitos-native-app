@@ -29,9 +29,11 @@ enum InboxFilter: String, CaseIterable {
 
     var symbol: String? {
         switch self {
+        case .all: return nil
         case .zaps: return AppIcons.zap
         case .likes: return AppIcons.heart
-        default: return nil
+        case .follows: return AppIcons.people
+        case .mentions: return AppIcons.comment
         }
     }
 }
@@ -47,6 +49,7 @@ struct InboxView: View {
     @State private var filter: InboxFilter = .all
     @State private var query = ""
     @State private var searchOpen = false
+    @FocusState private var searchFocused: Bool
     @State private var menu: AppMenuPresentation?
     @State private var rawJson: RawEvent?
     @State private var threadTarget: FeedNote?
@@ -99,106 +102,118 @@ struct InboxView: View {
     @ViewBuilder
     private var content: some View {
         if !store.hasAccount {
-            ContentPlaceholderView(
-                title: "Activity needs an identity",
-                message: "Create or import a key (You tab) to see replies, mentions, reactions, reposts and zaps addressed to you.",
-                symbol: "bell.badge"
-            )
+            AdaptiveReadableContainer {
+                InboxEmptyStateView(
+                    title: "Activity needs an identity",
+                    message: "Create or import a key (You tab) to see replies, mentions, reactions, reposts and zaps addressed to you.",
+                    symbol: AppIcons.inbox
+                )
+            }
         } else {
             VStack(spacing: 0) {
-                // Prototype `activityTab` chips: ALWAYS visible — they are
-                // the tab-level navigation inside Activity and must never
-                // disappear into a sub-screen (back-from-chats bug).
-                ActivityTabRowView(chatsActive: showChats, dmUnreadCount: dmUnreadCount) { showChats = $0 }
+                // Single compact sticky header: segmented Activity | Chats switcher
+                // on the leading edge, quick Mark-read + Search + Options on trailing.
+                activityTopBar
                 if showChats, let chats {
-                    // Chats owns its whole surface below the chips: the
+                    Rectangle()
+                        .fill(BitOSTheme.divider)
+                        .frame(height: 0.5)
+                    // Chats owns its whole surface below the top bar: the
                     // Messages list (own header + new-chat) and the
                     // conversation view with its own back chevron.
                     chats
                 } else {
-                let sections = displaySections
-                let sentZapsEmpty = environment.sentZaps.records.isEmpty
-                header
-                if searchOpen || !query.isEmpty {
-                    searchRow
-                }
-                FilterChipRowView(selected: filter) { filter = $0 }
-                if store.items.isEmpty && sentZapsEmpty && store.offline {
-                    InboxOfflineCard { store.reconnect() }
-                } else if store.items.isEmpty && sentZapsEmpty {
-                    ContentPlaceholderView(
-                        title: store.connected ? "No notifications yet" : "Loading activity from relays…",
-                        message: store.connected
-                            ? "Notifications appear when someone replies, mentions you, reacts, reposts or zaps you."
-                            : "Your activity feed fills once a relay connection succeeds.",
-                        symbol: "bell"
-                    )
-                } else if sections.isEmpty {
-                    ContentPlaceholderView(
-                        title: "Nothing in this filter",
-                        message: query.isEmpty
-                            ? "Switch filters to see other activity."
-                            : "No notifications match “\(query.trimmed)”. Clear the search or switch filters to see more.",
-                        symbol: "line.3.horizontal.decrease.circle"
-                    )
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(sections) { section in
-                                if let title = section.title {
-                                    Text(title.uppercased())
-                                        .font(.system(size: 10, weight: .bold))
-                                        .tracking(0.8)
-                                        .foregroundStyle(BitOSTheme.textTertiary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, BitOSTheme.Spacing.base)
-                                        .padding(.top, 12)
-                                        .padding(.bottom, 2)
-                                }
-                                ForEach(section.rows) { row in
-                                    rowView(row)
-                                }
-                            }
-                            // Web parity paging footer + the verified-events promise.
-                            VStack(spacing: 12) {
-                                if store.loadingMore {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                        Text("Loading older activity…")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(BitOSTheme.textSecondary)
+                    let sections = displaySections
+                    let sentZapsEmpty = environment.sentZaps.records.isEmpty
+                    if searchOpen || !query.isEmpty {
+                        searchRow
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    FilterChipRowView(selected: filter) { filter = $0 }
+                    Rectangle()
+                        .fill(BitOSTheme.divider)
+                        .frame(height: 0.5)
+                    AdaptiveReadableContainer {
+                        if store.items.isEmpty && sentZapsEmpty && store.offline {
+                            InboxOfflineCard { store.reconnect() }
+                        } else if store.items.isEmpty && sentZapsEmpty {
+                            InboxEmptyStateView(
+                                title: store.connected ? "No notifications yet" : "Loading activity from relays…",
+                                message: store.connected
+                                    ? "Notifications appear when someone replies, mentions you, reacts, reposts or zaps you."
+                                    : "Your activity feed fills once a relay connection succeeds.",
+                                symbol: AppIcons.inbox,
+                                actionLabel: store.connected ? "Refresh" : nil,
+                                onAction: store.connected ? { store.reconnect() } : nil
+                            )
+                        } else if sections.isEmpty {
+                            InboxEmptyStateView(
+                                title: "Nothing in this filter",
+                                message: query.isEmpty
+                                    ? "Switch filters to see other activity."
+                                    : "No notifications match “\(query.trimmed)”. Clear the search or switch filters to see more.",
+                                symbol: AppIcons.search
+                            )
+                        } else {
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(sections) { section in
+                                        if let title = section.title {
+                                            Text(title.uppercased())
+                                                .font(.system(size: 10, weight: .bold))
+                                                .tracking(0.8)
+                                                .foregroundStyle(BitOSTheme.textTertiary)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, BitOSTheme.Spacing.base)
+                                                .padding(.top, 12)
+                                                .padding(.bottom, 2)
+                                        }
+                                        ForEach(section.rows) { row in
+                                            rowView(row)
+                                        }
                                     }
-                                    .padding(.top, 16)
-                                } else if store.hasMore {
-                                    Button {
-                                        store.loadMore()
-                                    } label: {
-                                        Text("Load older notifications")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(BitOSTheme.accent)
-                                            .padding(.horizontal, 20)
-                                            .padding(.vertical, 9)
-                                            .background(Capsule().strokeBorder(BitOSTheme.border))
+                                    // Web parity paging footer + the verified-events promise.
+                                    VStack(spacing: 12) {
+                                        if store.loadingMore {
+                                            HStack(spacing: 8) {
+                                                ProgressView()
+                                                    .controlSize(.small)
+                                                Text("Loading older activity…")
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(BitOSTheme.textSecondary)
+                                            }
+                                            .padding(.top, 16)
+                                        } else if store.hasMore {
+                                            Button {
+                                                store.loadMore()
+                                            } label: {
+                                                Text("Load older notifications")
+                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .foregroundStyle(BitOSTheme.accent)
+                                                    .padding(.horizontal, 20)
+                                                    .padding(.vertical, 9)
+                                                    .background(Capsule().strokeBorder(BitOSTheme.border))
+                                            }
+                                            .buttonStyle(.plain)
+                                            .padding(.top, 12)
+                                        } else {
+                                            Text("End of relay results")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(BitOSTheme.textTertiary)
+                                                .padding(.top, 16)
+                                        }
+                                        Text("Activity is built from events your relays can verify — no invented counts, no engagement theater.")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(BitOSTheme.textTertiary)
+                                            .multilineTextAlignment(.center)
+                                            .padding(.horizontal, 24)
+                                            .padding(.bottom, 24)
                                     }
-                                    .buttonStyle(.plain)
-                                    .padding(.top, 12)
-                                } else {
-                                    Text("End of relay results")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(BitOSTheme.textTertiary)
-                                        .padding(.top, 16)
                                 }
-                                Text("Activity is built from events your relays can verify — no invented counts, no engagement theater.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(BitOSTheme.textTertiary)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 24)
-                                    .padding(.bottom, 24)
                             }
                         }
                     }
-                }
+                    .frame(maxHeight: .infinity)
                 }
             }
             .onAppear { requestOrigins() }
@@ -206,65 +221,122 @@ struct InboxView: View {
         }
     }
 
-    /// Prototype `activityTab` chips: Activity | Chats (merged tab).
-    /// Spec (docs/ui/prototype + honeycomb.css): row px-16 · pt-8 · pb-10 ·
-    /// gap-8 with a hairline bottom border; chips are 6×12 full pills,
-    /// 12pt/600, 13pt leading icon, 1px border; active = solid accent fill.
-    private struct ActivityTabRowView: View {
+    /// Single compact sticky header: segmented Activity | Chats switcher + trailing actions.
+    private var activityTopBar: some View {
+        HStack(spacing: BitOSTheme.Spacing.sm) {
+            ActivityTabSegmentedView(
+                chatsActive: showChats,
+                unreadCount: store.unreadCount,
+                dmUnreadCount: dmUnreadCount
+            ) { showChats = $0 }
+            Spacer(minLength: 0)
+            if !showChats {
+                if store.unreadCount > 0 {
+                    Button {
+                        store.markAllRead()
+                    } label: {
+                        AppIcons.image(for: AppIcons.check)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(BitOSTheme.textSecondary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mark all read")
+                }
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        if searchOpen {
+                            query = ""
+                            searchOpen = false
+                            searchFocused = false
+                        } else {
+                            searchOpen = true
+                            searchFocused = true
+                        }
+                    }
+                } label: {
+                    AppIcons.image(for: AppIcons.search)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(searchOpen || !query.isEmpty ? BitOSTheme.accent : BitOSTheme.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(searchOpen ? "Close search" : "Search notifications")
+                AppMenuAnchorButton(
+                    symbol: AppIcons.more,
+                    tint: BitOSTheme.textPrimary,
+                    label: "Inbox options"
+                ) { anchor in
+                    presentHeaderMenu(at: anchor)
+                }
+            }
+        }
+        .padding(.leading, BitOSTheme.Spacing.base)
+        .padding(.trailing, BitOSTheme.Spacing.sm)
+        .padding(.top, BitOSTheme.Spacing.sm)
+        .padding(.bottom, BitOSTheme.Spacing.xs)
+        .frame(minHeight: 52)
+    }
+
+    /// Segmented pill switcher: Activity | Chats (merged tab).
+    private struct ActivityTabSegmentedView: View {
         let chatsActive: Bool
+        let unreadCount: Int
         let dmUnreadCount: Int
         let onSelect: (Bool) -> Void
 
         var body: some View {
-            VStack(spacing: 0) {
-                HStack(spacing: BitOSTheme.Spacing.sm) {
-                    chip(icon: AppIcons.inbox, label: "Activity", active: !chatsActive) {
-                        onSelect(false)
-                    }
-                    chip(icon: AppIcons.chat, label: chatsLabel, active: chatsActive) {
-                        onSelect(true)
-                    }
+            HStack(spacing: 2) {
+                segment(icon: AppIcons.inbox, label: activityLabel, active: !chatsActive) {
+                    onSelect(false)
                 }
-                .padding(.horizontal, BitOSTheme.Spacing.base)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
-                Rectangle()
-                    .fill(BitOSTheme.border)
-                    .frame(height: 0.5)
+                segment(icon: AppIcons.chat, label: chatsLabel, active: chatsActive) {
+                    onSelect(true)
+                }
             }
+            .padding(3)
+            .background(
+                ZStack {
+                    Capsule(style: .continuous).fill(BitOSTheme.surfaceElevated)
+                    Capsule(style: .continuous).strokeBorder(BitOSTheme.border, lineWidth: 1)
+                }
+            )
+        }
+
+        private var activityLabel: String {
+            unreadCount > 0 ? "Activity · \(unreadCount)" : "Activity"
         }
 
         private var chatsLabel: String {
             dmUnreadCount > 0 ? "Chats · \(dmUnreadCount)" : "Chats"
         }
 
-        private func chip(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        private func segment(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
             Button(action: action) {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
                         .font(.system(size: 12, weight: .semibold))
                     Text(label)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12, weight: active ? .bold : .semibold))
                         .monospacedDigit()
+                        .lineLimit(1)
                 }
-                .foregroundStyle(active ? Color.black.opacity(0.85) : BitOSTheme.textSecondary)
+                .foregroundStyle(active ? Color.black.opacity(0.88) : BitOSTheme.textSecondary)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .frame(height: 30)
                 .background(
                     Group {
                         if active {
-                            Capsule().fill(BitOSTheme.accent)
-                        } else {
-                            ZStack {
-                                Capsule().fill(BitOSTheme.surface)
-                                Capsule().strokeBorder(BitOSTheme.border, lineWidth: 1)
-                            }
+                            Capsule(style: .continuous).fill(BitOSTheme.accent)
                         }
                     }
                 )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
+            .accessibilityAddTraits(active ? .isSelected : [])
         }
     }
 
@@ -461,25 +533,6 @@ struct InboxView: View {
         Task { await environment.notePublisher.publishFollowList(follows: updated) }
     }
 
-    /// Mock 06 header: "Inbox" + ⋯ (mark all read · search · type filters).
-    private var header: some View {
-        HStack(spacing: BitOSTheme.Spacing.sm) {
-            Text("Inbox")
-                .font(.system(size: 20, weight: .bold))
-            Spacer()
-            AppMenuAnchorButton(
-                symbol: AppIcons.more,
-                tint: BitOSTheme.textPrimary,
-                label: "Inbox options"
-            ) { anchor in
-                presentHeaderMenu(at: anchor)
-            }
-        }
-        .padding(.horizontal, BitOSTheme.Spacing.base)
-        .padding(.top, 10)
-        .padding(.bottom, 2)
-    }
-
     private func presentHeaderMenu(at anchor: CGPoint) {
         let kinds: [(NotificationKind, String)] = [
             (.reply, "Replies"), (.mention, "Mentions"), (.reaction, "Likes"),
@@ -503,7 +556,10 @@ struct InboxView: View {
             case "read-all":
                 store.markAllRead()
             case "search":
-                searchOpen = true
+                withAnimation(.easeOut(duration: 0.18)) {
+                    searchOpen = true
+                    searchFocused = true
+                }
             default:
                 guard let kind = kinds.map(\.0).first(where: { $0.name == id }) else { return }
                 var next = store.mutedKinds
@@ -521,43 +577,30 @@ struct InboxView: View {
     /// in `InboxStore.sections`).
     private var searchRow: some View {
         HStack(spacing: BitOSTheme.Spacing.sm) {
-            Button {
-                if searchOpen && query.isEmpty {
+            BitosSearchField(
+                "Search names and notes…",
+                text: $query,
+                focus: $searchFocused,
+                size: .small
+            )
+            .onSubmit { searchFocused = false }
+            Button("Cancel") {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    query = ""
                     searchOpen = false
-                } else {
-                    searchOpen = true
+                    searchFocused = false
                 }
-            } label: {
-                AppIcons.image(for: AppIcons.search)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(query.isEmpty && !searchOpen ? BitOSTheme.textSecondary : BitOSTheme.accent)
-                    .frame(width: 30, height: 30)
             }
-            .accessibilityLabel(searchOpen ? "Close search" : "Search notifications")
-            if searchOpen {
-                BitosField("Search names and notes…", text: $query)
-                    .font(.system(size: 13))
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, BitOSTheme.Spacing.sm)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(BitOSTheme.surfaceElevated)
-                    )
-            } else if !query.isEmpty {
-                Text("“\(query.trimmed)”")
-                    .font(.caption)
-                    .foregroundStyle(BitOSTheme.accent)
-                    .lineLimit(1)
-            }
-            if !query.isEmpty {
-                Button("Clear") { query = "" }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BitOSTheme.accent)
-            }
-            Spacer(minLength: 0)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(BitOSTheme.textSecondary)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
         }
         .padding(.horizontal, BitOSTheme.Spacing.base)
-        .padding(.bottom, BitOSTheme.Spacing.xs)
+        .padding(.vertical, BitOSTheme.Spacing.xs)
+        .onAppear {
+            searchFocused = true
+        }
     }
 }
 
@@ -1099,47 +1142,78 @@ private struct LightboxTarget: Identifiable {
     var id: String { url }
 }
 
-/// Mock chip row: All (orange) / ⚡ Zaps / ♥ Likes / Follows / Mentions.
+/// Design-system filter chip row: All / Zaps / Likes / Follows / Mentions.
 private struct FilterChipRowView: View {
     let selected: InboxFilter
     let onSelect: (InboxFilter) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: BitOSTheme.Spacing.sm) {
                 ForEach(InboxFilter.allCases, id: \.rawValue) { option in
                     let active = option == selected
-                    Button {
-                        onSelect(option)
-                    } label: {
-                        HStack(spacing: 6) {
-                            if let symbol = option.symbol {
-                                AppIcons.image(for: symbol)
-                                    .font(.system(size: 11, weight: .bold))
-                            }
-                            Text(option.label)
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(active ? BitOSTheme.accent : BitOSTheme.textSecondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule().fill(active ? BitOSTheme.accent.opacity(0.14) : BitOSTheme.surface)
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                active ? BitOSTheme.accent.opacity(0.4) : BitOSTheme.border
-                            )
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    AppChip(
+                        title: option.label,
+                        brand: active,
+                        leadingSymbol: option.symbol,
+                        onClick: { onSelect(option) }
+                    )
                     .accessibilityLabel("Filter \(option.label)")
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, BitOSTheme.Spacing.base)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, BitOSTheme.Spacing.sm)
+    }
+}
+
+/// Branded hex empty state for Activity (centered title + body + optional refresh CTA).
+private struct InboxEmptyStateView: View {
+    let title: String
+    let message: String
+    let symbol: String
+    var actionLabel: String? = nil
+    var onAction: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: BitOSTheme.Spacing.sm) {
+            ZStack {
+                HexShape()
+                    .fill(BitOSTheme.accent.opacity(0.12))
+                HexShape()
+                    .stroke(BitOSTheme.accent.opacity(0.35), lineWidth: 1.2)
+                AppIcons.image(for: symbol)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(BitOSTheme.accent)
+            }
+            .frame(width: 56, height: 56)
+            .padding(.bottom, BitOSTheme.Spacing.xs)
+            .accessibilityHidden(true)
+
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BitOSTheme.textPrimary)
+                .multilineTextAlignment(.center)
+
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(BitOSTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+
+            if let actionLabel, let onAction {
+                AppChip(
+                    title: actionLabel,
+                    brand: true,
+                    leadingSymbol: AppIcons.refresh,
+                    onClick: onAction
+                )
+                .padding(.top, BitOSTheme.Spacing.xs)
+            }
+        }
+        .padding(BitOSTheme.Spacing.xxl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -1,7 +1,13 @@
 package space.bitos.app.ui.inbox
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +27,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -43,9 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,10 +82,13 @@ import space.bitos.app.ui.feed.HomeViewModel
 import space.bitos.app.ui.components.AppMenuDropdown
 import space.bitos.app.ui.components.AppMenuEntry
 import space.bitos.app.ui.components.AppMenuItem
+import space.bitos.app.ui.components.BitosSearchField
 import space.bitos.app.ui.components.HexShape
 import space.bitos.app.ui.components.RingHexAvatar
 import space.bitos.app.ui.components.formatTimeAgo
 import space.bitos.app.ui.components.shortPubkey
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.AppChip
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
@@ -104,8 +118,8 @@ private enum class InboxFilter(val label: String, val icon: ImageVector? = null)
     ALL("All"),
     ZAPS("Zaps", AppIcons.Zap),
     LIKES("Likes", AppIcons.Heart),
-    FOLLOWS("Follows"),
-    MENTIONS("Mentions"),
+    FOLLOWS("Follows", AppIcons.People),
+    MENTIONS("Mentions", AppIcons.Comment),
 }
 
 /** Unified section row: relay-verified groups + local sent-zap rows. */
@@ -194,30 +208,31 @@ fun InboxScreen(
 
     Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
         when {
-            !state.hasAccount -> InboxPlaceholder(
-                title = "Activity needs an identity",
-                message = "Create or import a key (You tab) to see replies, mentions, reactions, reposts and zaps addressed to you.",
-            )
-            else -> {
-                // Prototype `activityTab` chips: Activity | Chats (unread).
-                // ALWAYS visible — they are the tab-level navigation inside
-                // Activity and must never disappear into a sub-screen.
-                ActivityTabRow(
-                    selected = activityTab,
-                    dmUnreadCount = dmUnreadCount,
-                    onSelect = { activityTab = it },
+            !state.hasAccount -> AdaptiveContentFrame(Modifier.fillMaxSize()) {
+                InboxPlaceholder(
+                    title = "Activity needs an identity",
+                    message = "Create or import a key (You tab) to see replies, mentions, reactions, reposts and zaps addressed to you.",
+                    icon = AppIcons.Inbox,
                 )
-                if (activityTab == "chats") {
-                    // Chats owns its whole surface below the chips: the
-                    // Messages header/list (with new-chat) and the
-                    // conversation view with its own back chevron.
-                    chats()
-                } else {
-                // Notification-specific header (mark-all-read · search ·
-                // type mutes) renders only on the Activity side.
-                InboxHeader(
+            }
+            else -> {
+                // Single compact sticky header: Activity | Chats switcher on the
+                // leading edge, quick Search + Mark-read + Options on the trailing edge.
+                ActivityTopBar(
+                    selected = activityTab,
+                    unreadCount = unreadNow.size,
+                    dmUnreadCount = dmUnreadCount,
+                    searchActive = searchOpen || query.isNotEmpty(),
                     mutedKinds = state.mutedKinds,
                     menuExpanded = headerMenu,
+                    onSelectTab = { activityTab = it },
+                    onToggleSearch = {
+                        if (searchOpen && query.isEmpty()) {
+                            searchOpen = false
+                        } else {
+                            searchOpen = !searchOpen
+                        }
+                    },
                     onToggleMenu = { headerMenu = it },
                     onMarkAllRead = notifications::markAllRead,
                     onOpenSearch = { searchOpen = true },
@@ -226,53 +241,73 @@ fun InboxScreen(
                         notifications.setMutedKinds(next)
                     },
                 )
-                // APP-012 search row: name/content contains over the shared rule.
-                if (searchOpen || query.isNotEmpty()) {
-                    NotificationSearchRow(
-                        query = query,
-                        onQueryChange = { query = it },
-                        expanded = searchOpen,
-                        onToggle = { searchOpen = !searchOpen || query.isNotEmpty() },
-                    )
-                }
-                FilterChipRow(selected = filter, onSelect = { filter = it })
-                when {
-                    state.items.isEmpty() && sentZaps.isEmpty() && state.offline -> InboxOfflineCard(
-                        onReconnect = notifications::reconnect,
-                    )
-                    state.items.isEmpty() && sentZaps.isEmpty() -> InboxPlaceholder(
-                        title = if (state.connected) "No notifications yet" else "Loading activity from relays…",
-                        message = if (state.connected) {
-                            "Notifications appear when someone replies, mentions you, reacts, reposts or zaps you."
-                        } else {
-                            "Your activity feed fills once a relay connection succeeds."
-                        },
-                    )
-                    sections.isEmpty() -> InboxPlaceholder(
-                        title = "Nothing in this filter",
-                        message = if (query.isNotBlank()) {
-                            "No notifications match “${query.trim()}”. Clear the search or switch filters to see more."
-                        } else {
-                            "Switch filters to see other activity."
-                        },
-                    )
-                    else -> ActivityList(
-                        sections = sections,
-                        state = state,
-                        profiles = profiles,
-                        following = following,
-                        sensitiveShowByDefault = sensitiveShowByDefault,
-                        onMarkRead = notifications::markRead,
-                        onFollow = homeViewModel::toggleFollow,
-                        onToggleMute = { kind ->
-                            val next = if (kind in state.mutedKinds) state.mutedKinds - kind else state.mutedKinds + kind
-                            notifications.setMutedKinds(next)
-                        },
-                        onLoadMore = notifications::loadMore,
-                        onOpenThread = { note -> threadTarget = note },
-                        onOpenAuthor = { pubkey -> authorTarget = pubkey },
-                    )
-                }
+                if (activityTab == "chats") {
+                    HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+                    // Chats owns its whole surface below the top bar: the
+                    // Messages header/list (with new-chat) and the
+                    // conversation view with its own back chevron.
+                    chats()
+                } else {
+                    // APP-012 search row: name/content contains over the shared rule.
+                    AnimatedVisibility(
+                        visible = searchOpen || query.isNotEmpty(),
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        NotificationSearchRow(
+                            query = query,
+                            onQueryChange = { query = it },
+                            onCancel = {
+                                query = ""
+                                searchOpen = false
+                            },
+                        )
+                    }
+                    FilterChipRow(selected = filter, onSelect = { filter = it })
+                    HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+                    AdaptiveContentFrame(Modifier.weight(1f)) {
+                        when {
+                            state.items.isEmpty() && sentZaps.isEmpty() && state.offline -> InboxOfflineCard(
+                                onReconnect = notifications::reconnect,
+                            )
+                            state.items.isEmpty() && sentZaps.isEmpty() -> InboxPlaceholder(
+                                title = if (state.connected) "No notifications yet" else "Loading activity from relays…",
+                                message = if (state.connected) {
+                                    "Notifications appear when someone replies, mentions you, reacts, reposts or zaps you."
+                                } else {
+                                    "Your activity feed fills once a relay connection succeeds."
+                                },
+                                icon = AppIcons.Inbox,
+                                actionLabel = if (state.connected) "Refresh" else null,
+                                onAction = if (state.connected) notifications::reconnect else null,
+                            )
+                            sections.isEmpty() -> InboxPlaceholder(
+                                title = "Nothing in this filter",
+                                message = if (query.isNotBlank()) {
+                                    "No notifications match “${query.trim()}”. Clear the search or switch filters to see more."
+                                } else {
+                                    "Switch filters to see other activity."
+                                },
+                                icon = AppIcons.Search,
+                            )
+                            else -> ActivityList(
+                                sections = sections,
+                                state = state,
+                                profiles = profiles,
+                                following = following,
+                                sensitiveShowByDefault = sensitiveShowByDefault,
+                                onMarkRead = notifications::markRead,
+                                onFollow = homeViewModel::toggleFollow,
+                                onToggleMute = { kind ->
+                                    val next = if (kind in state.mutedKinds) state.mutedKinds - kind else state.mutedKinds + kind
+                                    notifications.setMutedKinds(next)
+                                },
+                                onLoadMore = notifications::loadMore,
+                                onOpenThread = { note -> threadTarget = note },
+                                onOpenAuthor = { pubkey -> authorTarget = pubkey },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -312,159 +347,160 @@ fun InboxScreen(
     }
 }
 
-/** Mock 06 header: "Inbox" + ⋯ (mark all read · search · type filters). */
+/** Single compact sticky header: segmented Activity | Chats switcher + trailing actions. */
 @Composable
-private fun InboxHeader(
+private fun ActivityTopBar(
+    selected: String,
+    unreadCount: Int,
+    dmUnreadCount: Int,
+    searchActive: Boolean,
     mutedKinds: Set<NotificationKind>,
     menuExpanded: Boolean,
+    onSelectTab: (String) -> Unit,
+    onToggleSearch: () -> Unit,
     onToggleMenu: (Boolean) -> Unit,
     onMarkAllRead: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleMute: (NotificationKind) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 2.dp),
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(start = BitOSSpacing.base, end = BitOSSpacing.sm, top = BitOSSpacing.sm, bottom = BitOSSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Inbox", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.weight(1f))
-        Box {
-            IconButton(onClick = { onToggleMenu(true) }) {
-                Icon(AppIcons.More, contentDescription = "Inbox options", tint = BitOSColors.textPrimary)
-            }
-            AppMenuDropdown(
-                expanded = menuExpanded,
-                onDismissRequest = { onToggleMenu(false) },
-                entries = buildList {
-                    add(AppMenuEntry.Item(AppMenuItem("read-all", "Mark all read", icon = AppIcons.Check)))
-                    add(AppMenuEntry.Item(AppMenuItem("search", "Search", icon = AppIcons.Search)))
-                    add(AppMenuEntry.Divider)
-                    NotificationKind.entries.forEach { kind ->
-                        add(
-                            AppMenuEntry.Item(
-                                AppMenuItem(
-                                    id = kind.name,
-                                    label = muteLabel(kind),
-                                    checked = kind !in mutedKinds,
-                                ),
-                            ),
-                        )
-                    }
-                },
-                onSelect = { id ->
-                    when (id) {
-                        "read-all" -> onMarkAllRead()
-                        "search" -> onOpenSearch()
-                        else -> NotificationKind.entries.firstOrNull { it.name == id }?.let(onToggleMute)
-                    }
-                },
-            )
-        }
-    }
-}
-
-/** Mock 06 chip row: All (orange) / ⚡ Zaps / ♥ Likes / Follows / Mentions. */
-/** Prototype `activityTab` chips: Activity | Chats (chats merged into this tab).
- *  Spec (docs/ui/prototype + honeycomb.css): row px-16 · pt-8 · pb-10 · gap-8
- *  with a hairline bottom border; chips are 6×12 full pills, 12sp/600, with a
- *  13dp leading icon and 1dp border; active = solid accent fill. */
-@Composable
-private fun ActivityTabRow(selected: String, dmUnreadCount: Int, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+        // Segmented switcher container
         Row(
             Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .clip(CircleShape)
+                .background(BitOSColors.surfaceElevated, CircleShape)
+                .border(1.dp, BitOSColors.border, CircleShape)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            InboxModeChip(
+            InboxModeSegment(
                 icon = AppIcons.Inbox,
-                label = "Activity",
+                label = if (unreadCount > 0) "Activity · $unreadCount" else "Activity",
                 selected = selected == "notif",
-                modifier = Modifier,
-                onClick = { onSelect("notif") },
+                onClick = { onSelectTab("notif") },
             )
-            InboxModeChip(
+            InboxModeSegment(
                 icon = AppIcons.Chat,
                 label = if (dmUnreadCount > 0) "Chats · $dmUnreadCount" else "Chats",
                 selected = selected == "chats",
-                modifier = Modifier,
-                onClick = { onSelect("chats") },
+                onClick = { onSelectTab("chats") },
             )
         }
-        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+        Spacer(Modifier.weight(1f))
+        if (selected == "notif") {
+            if (unreadCount > 0) {
+                IconButton(onClick = onMarkAllRead, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        AppIcons.Check,
+                        contentDescription = "Mark all read",
+                        tint = BitOSColors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onToggleSearch, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    AppIcons.Search,
+                    contentDescription = if (searchActive) "Close search" else "Search notifications",
+                    tint = if (searchActive) BitOSColors.primary else BitOSColors.textPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Box {
+                IconButton(onClick = { onToggleMenu(true) }, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        AppIcons.More,
+                        contentDescription = "Inbox options",
+                        tint = BitOSColors.textPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                AppMenuDropdown(
+                    expanded = menuExpanded,
+                    onDismissRequest = { onToggleMenu(false) },
+                    entries = buildList {
+                        add(AppMenuEntry.Item(AppMenuItem("read-all", "Mark all read", icon = AppIcons.Check)))
+                        add(AppMenuEntry.Item(AppMenuItem("search", "Search", icon = AppIcons.Search)))
+                        add(AppMenuEntry.Divider)
+                        NotificationKind.entries.forEach { kind ->
+                            add(
+                                AppMenuEntry.Item(
+                                    AppMenuItem(
+                                        id = kind.name,
+                                        label = muteLabel(kind),
+                                        checked = kind !in mutedKinds,
+                                    ),
+                                ),
+                            )
+                        }
+                    },
+                    onSelect = { id ->
+                        when (id) {
+                            "read-all" -> onMarkAllRead()
+                            "search" -> onOpenSearch()
+                            else -> NotificationKind.entries.firstOrNull { it.name == id }?.let(onToggleMute)
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun InboxModeChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun InboxModeSegment(
+    icon: ImageVector,
     label: String,
     selected: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    androidx.compose.material3.Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
-        color = if (selected) BitOSColors.primary else BitOSColors.surface,
-        contentColor = if (selected) androidx.compose.ui.graphics.Color(0xFF0A0A0F) else BitOSColors.textSecondary,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (selected) BitOSColors.primary else BitOSColors.border,
-        ),
-        modifier = modifier.clickable(onClickLabel = label) { onClick() },
+    val container = if (selected) BitOSColors.primary else Color.Transparent
+    val content = if (selected) Color(0xFF0A0A0F) else BitOSColors.textSecondary
+    Row(
+        Modifier
+            .height(30.dp)
+            .clip(CircleShape)
+            .background(container, CircleShape)
+            .clickable(onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium)
-        }
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(14.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.W700 else FontWeight.W600,
+            color = content,
+            maxLines = 1,
+        )
     }
 }
 
 @Composable
 private fun FilterChipRow(selected: InboxFilter, onSelect: (InboxFilter) -> Unit) {
     Row(
-        Modifier.fillMaxWidth()
+        Modifier
+            .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
     ) {
         InboxFilter.entries.forEach { option ->
             val active = option == selected
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (active) BitOSColors.primary.copy(alpha = 0.14f) else BitOSColors.surface,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (active) BitOSColors.primary.copy(alpha = 0.4f) else BitOSColors.border,
-                ),
-                modifier = Modifier.clickable(onClickLabel = "Filter ${option.label}") { onSelect(option) },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    option.icon?.let { icon ->
-                        Icon(
-                            icon,
-                            contentDescription = null,
-                            tint = if (active) BitOSColors.primary else BitOSColors.textSecondary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                    Text(
-                        option.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.W600,
-                        color = if (active) BitOSColors.primary else BitOSColors.textSecondary,
-                    )
-                }
-            }
+            AppChip(
+                text = option.label,
+                brand = active,
+                leadingIcon = option.icon,
+                onClick = { onSelect(option) },
+            )
         }
     }
 }
@@ -1316,58 +1352,95 @@ private fun formatSats(msat: Long): String =
 private fun NotificationSearchRow(
     query: String,
     onQueryChange: (String) -> Unit,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    onCancel: () -> Unit,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 4.dp),
+            .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
     ) {
-        IconButton(onClick = onToggle) {
-            Icon(
-                AppIcons.Search,
-                contentDescription = if (expanded) "Close search" else "Search notifications",
-                tint = if (query.isNotEmpty() || expanded) BitOSColors.primary else BitOSColors.textSecondary,
-            )
-        }
-        if (expanded) {
-            androidx.compose.material3.OutlinedTextField(
-                value = query,
-                onValueChange = { onQueryChange(it.take(NotificationFilters.QUERY_MAX)) },
-                placeholder = { Text("Search names and notes…") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-        } else if (query.isNotEmpty()) {
-            Text(
-                "“${query.trim()}”",
-                style = MaterialTheme.typography.bodySmall,
-                color = BitOSColors.primary,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (query.isNotEmpty()) {
-            TextButton(onClick = { onQueryChange("") }) {
-                Text("Clear", color = BitOSColors.primary, fontWeight = FontWeight.W600)
-            }
-        }
+        BitosSearchField(
+            value = query,
+            onValueChange = { onQueryChange(it.take(NotificationFilters.QUERY_MAX)) },
+            placeholder = "Search names and notes…",
+            focusRequester = focusRequester,
+            onSearch = { focusManager.clearFocus() },
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "Cancel",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.W600,
+            color = BitOSColors.textSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Cancel search") {
+                    focusManager.clearFocus()
+                    onCancel()
+                }
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+        )
     }
 }
 
 @Composable
-private fun InboxPlaceholder(title: String, message: String) {
+private fun InboxPlaceholder(
+    title: String,
+    message: String,
+    icon: ImageVector = AppIcons.Inbox,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Box(Modifier.fillMaxSize().padding(BitOSSpacing.xxl), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(message, style = MaterialTheme.typography.bodySmall, color = BitOSColors.textSecondary)
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(HexShape())
+                    .background(BitOSColors.primary.copy(alpha = 0.12f))
+                    .border(1.2.dp, BitOSColors.primary.copy(alpha = 0.35f), HexShape()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = BitOSColors.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(Modifier.height(BitOSSpacing.xs))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.W600,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = BitOSColors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 280.dp),
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(BitOSSpacing.xs))
+                AppChip(
+                    text = actionLabel,
+                    brand = true,
+                    leadingIcon = AppIcons.Refresh,
+                    onClick = onAction,
+                )
+            }
         }
     }
 }
