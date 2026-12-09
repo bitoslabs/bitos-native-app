@@ -2,6 +2,7 @@
 
 package space.bitos.app.ui.discover
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +61,7 @@ import space.bitos.app.ui.components.PubkeyAvatar
 import space.bitos.app.ui.components.formatTimeAgo
 import space.bitos.app.ui.components.shortPubkey
 import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.AppChip
 import space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics
 import space.bitos.app.ui.feed.PosterImage
 import space.bitos.app.ui.theme.AppIcons
@@ -107,11 +113,18 @@ fun DiscoverScreen(
     onOpenExternalLink: (String) -> Unit = {},
     /** Prototype mosaic parity: Explore Bitz tiles open the shared player. */
     onOpenBitzPlayer: (authorPubkey: String, noteId: String) -> Unit = { _, _ -> },
+    /** Optional Back affordance when Discover is opened outside a dedicated tab/sidebar slot. */
+    onBack: (() -> Unit)? = null,
 ) {
     var input by remember { mutableStateOf("") }
     // UX-010: creator/result author taps open the profile sheet.
     var authorTarget by remember { mutableStateOf<String?>(null) }
     var recentSearches by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val focusManager = LocalFocusManager.current
+
+    if (onBack != null) {
+        BackHandler { onBack() }
+    }
 
     LaunchedEffect(input) {
         search.search(input)
@@ -125,6 +138,29 @@ fun DiscoverScreen(
     }
 
     Column(Modifier.fillMaxSize().background(BitOSColors.background)) {
+        if (onBack != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        AppIcons.Back,
+                        contentDescription = "Back",
+                        tint = BitOSColors.textPrimary,
+                    )
+                }
+                Text(
+                    "Discover",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.W700,
+                    color = BitOSColors.textPrimary,
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+        }
         AdaptiveContentFrame(maxWidth = 820.dp, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         // Compact = the design system's 48 dp medium ladder (§2.6) — the
@@ -155,6 +191,8 @@ fun DiscoverScreen(
             },
             singleLine = true,
             compact = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.md),
@@ -397,35 +435,14 @@ private fun DiscoverFootnote() {
     )
 }
 
-/** Prototype recent-search chip: pill with a search glyph and the query. */
+/** Prototype recent-search chip: BitOS AppChip with search glyph. */
 @Composable
 private fun RecentChip(query: String, onPick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = BitOSColors.surfaceElevated,
-        border = BorderStroke(1.dp, BitOSColors.border),
-        modifier = Modifier.clickable(onClickLabel = "Search $query") { onPick() },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Icon(
-                AppIcons.Search,
-                contentDescription = null,
-                tint = BitOSColors.textTertiary,
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                query,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.W600,
-                color = BitOSColors.textSecondary,
-                maxLines = 1,
-            )
-        }
-    }
+    AppChip(
+        text = query,
+        leadingIcon = AppIcons.Search,
+        onClick = onPick,
+    )
 }
 
 /**

@@ -127,9 +127,11 @@ struct InboxView: View {
                     let sentZapsEmpty = environment.sentZaps.records.isEmpty
                     if searchOpen || !query.isEmpty {
                         searchRow
+                            .adaptiveReadableWidth()
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     FilterChipRowView(selected: filter) { filter = $0 }
+                        .adaptiveReadableWidth()
                     Rectangle()
                         .fill(BitOSTheme.divider)
                         .frame(height: 0.5)
@@ -237,8 +239,8 @@ struct InboxView: View {
                     } label: {
                         AppIcons.image(for: AppIcons.check)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(BitOSTheme.textSecondary)
-                            .frame(width: 36, height: 36)
+                            .foregroundStyle(BitOSTheme.accent)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -278,6 +280,7 @@ struct InboxView: View {
         .padding(.top, BitOSTheme.Spacing.sm)
         .padding(.bottom, BitOSTheme.Spacing.xs)
         .frame(minHeight: 52)
+        .adaptiveReadableWidth()
     }
 
     /// Segmented pill switcher: Activity | Chats (merged tab).
@@ -538,13 +541,15 @@ struct InboxView: View {
             (.reply, "Replies"), (.mention, "Mentions"), (.reaction, "Likes"),
             (.repost, "Reposts"), (.zap, "Zaps"), (.follow, "Follows"),
         ]
+        var topEntries: [AppMenuEntry] = []
+        if store.unreadCount > 0 {
+            topEntries.append(.item(AppMenuItem(id: "read-all", label: "Mark all read", systemImage: AppIcons.check)))
+        }
+        topEntries.append(.item(AppMenuItem(id: "search", label: "Search", systemImage: AppIcons.search)))
+        topEntries.append(.divider)
         menu = AppMenuPresentation(
             anchor: anchor,
-            entries: [
-                .item(AppMenuItem(id: "read-all", label: "Mark all read", systemImage: AppIcons.check)),
-                .item(AppMenuItem(id: "search", label: "Search", systemImage: AppIcons.search)),
-                .divider,
-            ] + kinds.map { kind, label in
+            entries: topEntries + kinds.map { kind, label in
                 .item(AppMenuItem(
                     id: kind.name,
                     label: label,

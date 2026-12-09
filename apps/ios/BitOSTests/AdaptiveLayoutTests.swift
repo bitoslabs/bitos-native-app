@@ -112,7 +112,7 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertTrue(metrics.isDualPane)
         XCTAssertFalse(metrics.isLandscape)
         XCTAssertTrue(metrics.usesVideoTheater)
-        XCTAssertEqual(metrics.navChromeWidth, 232)
+        XCTAssertEqual(metrics.navChromeWidth, 220)
     }
 
     func testIPadPro13PortraitAndLandscape() {

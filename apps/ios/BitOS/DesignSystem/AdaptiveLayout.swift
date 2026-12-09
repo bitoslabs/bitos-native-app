@@ -26,7 +26,7 @@ struct BitOSLayoutMetrics: Equatable, Hashable, Sendable {
     static let expandedBreakpoint: CGFloat = 840
     static let defaultReadableMaxWidth: CGFloat = 680
     static let navRailWidth: CGFloat = 76
-    static let sidebarWidth: CGFloat = 232
+    static let sidebarWidth: CGFloat = 220
     static let settingsMasterWidth: CGFloat = 320
 
     let width: CGFloat

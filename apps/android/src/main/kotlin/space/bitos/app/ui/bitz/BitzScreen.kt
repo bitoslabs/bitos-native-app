@@ -1039,35 +1039,44 @@ private fun BitzTopBar(
 ) {
     // Clean chrome (user decision 2026-08-29): no bar background, tabs are
     // bare text (legacy Flutter TikTok parity), no borders.
+    val overLightSurface = mode == BitzModeSetting.EXPLORE
+    val activeTint = if (overLightSurface) BitOSColors.textPrimary else Color.White
+    val inactiveTint = if (overLightSurface) BitOSColors.textSecondary else Color(0xB3FFFFFF)
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = BitOSSpacing.sm, end = 2.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.weight(0.7f))
         Row {
-            ModePill("Explore", mode == BitzModeSetting.EXPLORE) { onSelectMode(BitzModeSetting.EXPLORE) }
-            ModePill("Following", mode == BitzModeSetting.FOLLOWING) { onSelectMode(BitzModeSetting.FOLLOWING) }
-            ModePill("For you", mode == BitzModeSetting.FOR_YOU) { onSelectMode(BitzModeSetting.FOR_YOU) }
+            ModePill("Explore", mode == BitzModeSetting.EXPLORE, activeTint, inactiveTint) { onSelectMode(BitzModeSetting.EXPLORE) }
+            ModePill("Following", mode == BitzModeSetting.FOLLOWING, activeTint, inactiveTint) { onSelectMode(BitzModeSetting.FOLLOWING) }
+            ModePill("For you", mode == BitzModeSetting.FOR_YOU, activeTint, inactiveTint) { onSelectMode(BitzModeSetting.FOR_YOU) }
         }
         Spacer(Modifier.weight(1f))
         // Spec §3.7 record entry: camera capture → trim → publish.
         IconButton(onClick = onRecord) {
-            Icon(AppIcons.Camera, contentDescription = "Record Bitz", tint = Color.White)
+            Icon(AppIcons.Camera, contentDescription = "Record Bitz", tint = activeTint)
         }
         IconButton(onClick = onSearch) {
-            Icon(AppIcons.Search, contentDescription = "Search Bitz", tint = Color.White)
+            Icon(AppIcons.Search, contentDescription = "Search Bitz", tint = activeTint)
         }
     }
 }
 
-/** Bare-text tab (legacy parity): active bold opaque, inactive 70%. */
+/** Bare-text tab (legacy parity): active bold opaque, inactive dimmed. */
 @Composable
-private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModePill(
+    label: String,
+    selected: Boolean,
+    activeTint: Color,
+    inactiveTint: Color,
+    onClick: () -> Unit,
+) {
     Text(
         label,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = if (selected) FontWeight.W800 else FontWeight.W600,
-        color = if (selected) Color.White else Color(0xB3FFFFFF),
+        color = if (selected) activeTint else inactiveTint,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClickLabel = "Show $label videos") { onClick() }

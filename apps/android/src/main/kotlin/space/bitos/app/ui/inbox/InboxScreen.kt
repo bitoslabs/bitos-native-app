@@ -218,29 +218,31 @@ fun InboxScreen(
             else -> {
                 // Single compact sticky header: Activity | Chats switcher on the
                 // leading edge, quick Search + Mark-read + Options on the trailing edge.
-                ActivityTopBar(
-                    selected = activityTab,
-                    unreadCount = unreadNow.size,
-                    dmUnreadCount = dmUnreadCount,
-                    searchActive = searchOpen || query.isNotEmpty(),
-                    mutedKinds = state.mutedKinds,
-                    menuExpanded = headerMenu,
-                    onSelectTab = { activityTab = it },
-                    onToggleSearch = {
-                        if (searchOpen && query.isEmpty()) {
-                            searchOpen = false
-                        } else {
-                            searchOpen = !searchOpen
-                        }
-                    },
-                    onToggleMenu = { headerMenu = it },
-                    onMarkAllRead = notifications::markAllRead,
-                    onOpenSearch = { searchOpen = true },
-                    onToggleMute = { kind ->
-                        val next = if (kind in state.mutedKinds) state.mutedKinds - kind else state.mutedKinds + kind
-                        notifications.setMutedKinds(next)
-                    },
-                )
+                AdaptiveContentFrame {
+                    ActivityTopBar(
+                        selected = activityTab,
+                        unreadCount = unreadNow.size,
+                        dmUnreadCount = dmUnreadCount,
+                        searchActive = searchOpen || query.isNotEmpty(),
+                        mutedKinds = state.mutedKinds,
+                        menuExpanded = headerMenu,
+                        onSelectTab = { activityTab = it },
+                        onToggleSearch = {
+                            if (searchOpen && query.isEmpty()) {
+                                searchOpen = false
+                            } else {
+                                searchOpen = !searchOpen
+                            }
+                        },
+                        onToggleMenu = { headerMenu = it },
+                        onMarkAllRead = notifications::markAllRead,
+                        onOpenSearch = { searchOpen = true },
+                        onToggleMute = { kind ->
+                            val next = if (kind in state.mutedKinds) state.mutedKinds - kind else state.mutedKinds + kind
+                            notifications.setMutedKinds(next)
+                        },
+                    )
+                }
                 if (activityTab == "chats") {
                     HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
                     // Chats owns its whole surface below the top bar: the
@@ -254,16 +256,20 @@ fun InboxScreen(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
-                        NotificationSearchRow(
-                            query = query,
-                            onQueryChange = { query = it },
-                            onCancel = {
-                                query = ""
-                                searchOpen = false
-                            },
-                        )
+                        AdaptiveContentFrame {
+                            NotificationSearchRow(
+                                query = query,
+                                onQueryChange = { query = it },
+                                onCancel = {
+                                    query = ""
+                                    searchOpen = false
+                                },
+                            )
+                        }
                     }
-                    FilterChipRow(selected = filter, onSelect = { filter = it })
+                    AdaptiveContentFrame {
+                        FilterChipRow(selected = filter, onSelect = { filter = it })
+                    }
                     HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
                     AdaptiveContentFrame(Modifier.weight(1f)) {
                         when {
@@ -426,7 +432,9 @@ private fun ActivityTopBar(
                     expanded = menuExpanded,
                     onDismissRequest = { onToggleMenu(false) },
                     entries = buildList {
-                        add(AppMenuEntry.Item(AppMenuItem("read-all", "Mark all read", icon = AppIcons.Check)))
+                        if (unreadCount > 0) {
+                            add(AppMenuEntry.Item(AppMenuItem("read-all", "Mark all read", icon = AppIcons.Check)))
+                        }
                         add(AppMenuEntry.Item(AppMenuItem("search", "Search", icon = AppIcons.Search)))
                         add(AppMenuEntry.Divider)
                         NotificationKind.entries.forEach { kind ->

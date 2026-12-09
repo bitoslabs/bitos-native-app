@@ -411,10 +411,8 @@ struct RootView: View {
             .environment(\.bitosLayoutMetrics, metrics)
         }
         .sheet(isPresented: $showDiscover) {
-            NavigationStack {
-                DiscoverView()
-            }
-            .environment(\.bitosLayoutMetrics, metrics)
+            DiscoverView(showDoneButton: true)
+                .environment(\.bitosLayoutMetrics, metrics)
         }
         // Expanded sidebar Settings quick link → full-width Settings so the
         // two-pane Master-Detail layout has the complete canvas.
@@ -646,7 +644,7 @@ struct RootView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    // MARK: - Expanded Sidebar (232pt)
+    // MARK: - Expanded Sidebar (220pt)
 
     private var sidebarNavigation: some View {
         VStack(alignment: .leading, spacing: 0) {

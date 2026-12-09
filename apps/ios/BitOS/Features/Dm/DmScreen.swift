@@ -62,7 +62,7 @@ private struct ConversationListView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             // Matches the Inbox header inside the shared Activity tab (same
             // gutter, same vertical rhythm on both chips). The nav bar is
             // hidden there, so the title + new-chat live in this row.
@@ -77,21 +77,29 @@ private struct ConversationListView: View {
                     AppIcons.image(for: AppIcons.chat)
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(BitOSTheme.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("New message")
             }
-            .padding(.horizontal, BitOSTheme.Spacing.base)
-            .padding(.top, 10)
+            .padding(.leading, BitOSTheme.Spacing.base)
+            .padding(.trailing, BitOSTheme.Spacing.xs)
+            .padding(.top, 6)
             .padding(.bottom, 2)
+            .adaptiveReadableWidth()
+
             if !environment.dmStore.hasAccount {
                 placeholder("Chats need an identity (You tab).", symbol: AppIcons.chat)
+                    .adaptiveReadableWidth()
             } else if environment.dmStore.conversations.isEmpty {
                 placeholder(
                     environment.dmStore.loaded
-                        ? "No conversations yet.\nNew message (✎) starts one by npub."
+                        ? "No conversations yet.\nNew message starts one by npub."
                         : "Connecting…",
                     symbol: AppIcons.chat
                 )
+                .adaptiveReadableWidth()
             } else {
                 List {
                     Group {
@@ -128,16 +136,7 @@ private struct ConversationListView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    newChatOpen = true
-                } label: {
-                    AppIcons.image(for: AppIcons.chat)
-                }
-                .accessibilityLabel("New message")
+                .adaptiveReadableWidth()
             }
         }
     }
@@ -332,7 +331,7 @@ private struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header: back · avatar+name (→ profile) · NIP-17 line · zap chip.
+            // Sticky header: back · avatar+name (→ profile) · NIP-17 line · zap chip.
             HStack(spacing: BitOSTheme.Spacing.sm) {
                 Button {
                     environment.dmStore.openConversation(nil)
@@ -340,7 +339,10 @@ private struct ChatView: View {
                     AppIcons.image(for: AppIcons.chevronLeft)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(BitOSTheme.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Back to messages")
                 PubkeyAvatarView(pubkey: peerPubkey, size: 36, picture: profile?.picture)
                     .onTapGesture { onOpenProfile?(peerPubkey) }
@@ -374,15 +376,22 @@ private struct ChatView: View {
                     }
                     .foregroundStyle(BitOSTheme.zap)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
                     .background(
                         Capsule().fill(BitOSTheme.accentContainer.opacity(0.5))
                     )
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Zap \(displayName)")
             }
-            .padding(.horizontal, BitOSTheme.Spacing.sm)
-            .padding(.vertical, BitOSTheme.Spacing.xs)
+            .padding(.leading, 4)
+            .padding(.trailing, BitOSTheme.Spacing.md)
+            .padding(.vertical, 4)
+            .adaptiveReadableWidth()
+
+            Rectangle()
+                .fill(BitOSTheme.divider)
+                .frame(height: 0.5)
 
             ScrollView {
                 LazyVStack(spacing: BitOSTheme.Spacing.sm) {
@@ -406,7 +415,13 @@ private struct ChatView: View {
                 }
                 .padding(.horizontal, BitOSTheme.Spacing.screen)
                 .padding(.vertical, BitOSTheme.Spacing.sm)
+                .adaptiveReadableWidth()
             }
+            .scrollDismissesKeyboard(.interactively)
+
+            Rectangle()
+                .fill(BitOSTheme.divider)
+                .frame(height: 0.5)
 
             HStack(spacing: BitOSTheme.Spacing.sm) {
                 BitosField("Message \(displayName)", text: $text)
@@ -417,11 +432,16 @@ private struct ChatView: View {
                     Text("Send")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? BitOSTheme.textTertiary : BitOSTheme.accent)
+                        .frame(minHeight: 40)
+                        .padding(.horizontal, 6)
                 }
+                .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, BitOSTheme.Spacing.screen)
             .padding(.vertical, BitOSTheme.Spacing.sm)
+            .adaptiveReadableWidth()
+            .background(BitOSTheme.surface)
         }
     }
 

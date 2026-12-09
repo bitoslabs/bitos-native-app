@@ -711,6 +711,11 @@ fun BitOSApp(
                                     onOpenBitzPlayer = { author, note ->
                                         overlayStack.push(ShellOverlay.AuthorBitz(author, note))
                                     },
+                                    onBack = if (layoutMetrics.navigationStyle != space.bitos.app.ui.designsystem.BitOSNavigationStyle.NAV_SIDEBAR) {
+                                        { destination = TopLevelDestination.HOME }
+                                    } else {
+                                        null
+                                    },
                                 )
                                 TopLevelDestination.ACTIVITY -> space.bitos.app.ui.inbox.InboxScreen(
                                     identityViewModel,

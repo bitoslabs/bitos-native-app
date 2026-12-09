@@ -1,5 +1,6 @@
 package space.bitos.app.ui.dm
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,8 @@ import space.bitos.app.ui.components.BitosPlainTextField
 import space.bitos.app.ui.components.PubkeyAvatar
 import space.bitos.app.ui.components.formatTimeAgo
 import space.bitos.app.ui.components.shortPubkey
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.designsystem.AppChip
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
@@ -83,6 +86,9 @@ fun DmScreen(
     }
 
     val openPeer = state.openPeerPubkey
+    BackHandler(enabled = openPeer != null) {
+        dmRepository.openConversation(null)
+    }
     if (openPeer != null) {
         ChatScreen(
             dmRepository = dmRepository,
@@ -116,6 +122,8 @@ private fun ConversationList(
             .fillMaxSize()
             .background(BitOSColors.background),
     ) {
+        AdaptiveContentFrame(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -153,6 +161,8 @@ private fun ConversationList(
                     }
                 }
             }
+        }
+        }
         }
     }
 
@@ -387,98 +397,97 @@ private fun ChatScreen(
             .background(BitOSColors.background)
             .imePadding(),
     ) {
-        // Header: back · avatar+name (→ profile) · NIP-17 line · zap chip.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(AppIcons.Back, contentDescription = "Back to messages", tint = BitOSColors.textPrimary, modifier = Modifier.size(22.dp))
-            }
-            PubkeyAvatar(
-                pubkey = peerPubkey,
-                size = 36,
-                pictureUrl = profile?.second,
-                modifier = Modifier.clickable(onClickLabel = "Open profile") { onOpenProfile(peerPubkey) },
-            )
-            Spacer(Modifier.width(BitOSSpacing.sm))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    profile?.first ?: shortPubkey(peerPubkey),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.W700,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "End-to-end encrypted · NIP-17",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BitOSColors.success,
-                )
-            }
-            // Mock `chip chip-orange ⚡ Zap` → the profile zap sheet.
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color(0x26F7931A),
-                modifier = Modifier.clickable(onClickLabel = "Zap") { onZapPeer(peerPubkey) },
+        AdaptiveContentFrame {
+            // Sticky header: back · avatar+name (→ profile) · NIP-17 line · zap chip.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(AppIcons.Zap, contentDescription = null, tint = BitOSColors.zap, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Zap", style = MaterialTheme.typography.labelMedium, color = BitOSColors.zap, fontWeight = FontWeight.W700)
+                IconButton(onClick = onBack) {
+                    Icon(AppIcons.Back, contentDescription = "Back to messages", tint = BitOSColors.textPrimary, modifier = Modifier.size(22.dp))
+                }
+                PubkeyAvatar(
+                    pubkey = peerPubkey,
+                    size = 36,
+                    pictureUrl = profile?.second,
+                    modifier = Modifier.clickable(onClickLabel = "Open profile") { onOpenProfile(peerPubkey) },
+                )
+                Spacer(Modifier.width(BitOSSpacing.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        profile?.first ?: shortPubkey(peerPubkey),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.W700,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "End-to-end encrypted · NIP-17",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BitOSColors.success,
+                    )
+                }
+                AppChip(
+                    text = "Zap",
+                    brand = true,
+                    leadingIcon = AppIcons.Zap,
+                    onClick = { onZapPeer(peerPubkey) },
+                    modifier = Modifier.padding(end = BitOSSpacing.xs),
+                )
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+
+        AdaptiveContentFrame(Modifier.weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = BitOSSpacing.screen),
+                verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+            ) {
+                // Encryption banner (mock first chip row).
+                item { EncryptionBanner() }
+                items(conversation?.messages ?: emptyList(), key = { it.id }) { message ->
+                    MessageBubble(
+                        message = message,
+                        isMine = message.authorPubkey != peerPubkey,
+                        delivered = state.deliveryByRumorId[message.id],
+                        nowSec = nowSec,
+                    )
                 }
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.screen),
-            verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
-        ) {
-            // Encryption banner (mock first chip row).
-            item { EncryptionBanner() }
-            items(conversation?.messages ?: emptyList(), key = { it.id }) { message ->
-                MessageBubble(
-                    message = message,
-                    isMine = message.authorPubkey != peerPubkey,
-                    delivered = state.deliveryByRumorId[message.id],
-                    nowSec = nowSec,
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+        AdaptiveContentFrame {
+            // Input bar: rounded field + accent send (mock composer row).
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+            ) {
+                BitosPlainTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = "Message ${profile?.first ?: shortPubkey(peerPubkey)}",
+                    modifier = Modifier.weight(1f),
                 )
+                Button(
+                    onClick = {
+                        val content = text.trim()
+                        if (content.isNotEmpty()) {
+                            scope.launch { dmRepository.sendMessage(peerPubkey, content) }
+                            text = ""
+                        }
+                    },
+                    enabled = text.isNotBlank(),
+                ) { Text("Send") }
             }
-        }
-
-        // Input bar: rounded field + accent send (mock composer row).
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.screen, vertical = BitOSSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
-        ) {
-            BitosPlainTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = "Message ${profile?.first ?: shortPubkey(peerPubkey)}",
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    val content = text.trim()
-                    if (content.isNotEmpty()) {
-                        scope.launch { dmRepository.sendMessage(peerPubkey, content) }
-                        text = ""
-                    }
-                },
-                enabled = text.isNotBlank(),
-            ) { Text("Send") }
         }
     }
 }

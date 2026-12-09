@@ -6,10 +6,12 @@ private let topics = ["bitcoin", "lightning", "nostr", "memes", "video"]
 /// Discover surface (SOC-004): NIP-50 relay search + npub creator
 /// resolution + topic chips feeding the same pipeline.
 struct DiscoverView: View {
+    var showDoneButton: Bool = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identity
     @Environment(SettingsStore.self) private var settings
     @Environment(\.bitosLayoutMetrics) private var layoutMetrics
+    @Environment(\.dismiss) private var dismiss
 
     @State private var input = ""
     // APP-010 results tabs: Posts · People · Hashtags (shared fan-in).
@@ -53,6 +55,15 @@ struct DiscoverView: View {
             }
             .background(BitOSTheme.background)
             .navigationTitle("Discover")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if showDoneButton {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }
+                            .fontWeight(.semibold)
+                    }
+                }
+            }
         }
         .preferredColorScheme(BitOSTheme.preferredScheme)
         // Fan-in rows re-derive when the relay stream or the query changes;

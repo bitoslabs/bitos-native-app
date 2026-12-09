@@ -63,7 +63,7 @@ Boundaries are exact: 599 → `COMPACT`, 600 → `MEDIUM`, 839 → `MEDIUM`, 840
 
 - `COMPACT`: bottom tab dock only.
 - `MEDIUM`: the bottom dock is hidden. The rail shows the BitOS hex mark, `Home`, `Bitz`, `Activity` (with unread badge), `You`, the hex `＋` Create CTA, and `More` / `Settings` shortcuts.
-- `EXPANDED`: the bottom dock is hidden. The sidebar shows icons and labels, a prominent hex `Create` CTA, `Home`, `Bitz`, `Activity` (badge), `You`, a hairline divider, then `Discover`, `Saved`, `Zaps`, `More`, `Settings`. Width is 220 dp on Android and 232 pt on iOS.
+- `EXPANDED`: the bottom dock is hidden. The sidebar (`220 dp/pt` wide on both Android and iOS) shows icons and labels, a prominent hex `Create` CTA, `Home`, `Bitz`, `Activity` (badge), `You`, a hairline divider, then `Discover`, `Saved`, `Zaps`, `More`, `Settings`.
 - There is one navigation state. Rotating, folding or resizing only swaps the chrome — it never resets the selected tab, the overlay stack or scroll position. Android handles this via `configChanges`/`rememberSaveable`; iOS via a single selection binding shared by `TabView`, rail and sidebar.
 - Full-screen overlays (`ShellOverlay.hidesBottomBar`) must still hide the dock on `COMPACT`. Back/Done and the sticky top bar behave the same at every size, and `BackHandler` still pops the overlay stack.
 - Chrome must respect safe-area, display-cutout and hinge insets (`WindowInsets.safeDrawing` on Android, safe area on iOS). Never place interactive content under a fold or hinge.

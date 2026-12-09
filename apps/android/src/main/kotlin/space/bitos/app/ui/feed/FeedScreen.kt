@@ -1589,7 +1589,6 @@ private fun FeedHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.5.dp, BitOSColors.divider)
                 .padding(horizontal = BitOSSpacing.screen),
             verticalAlignment = Alignment.Bottom,
         ) {
@@ -1598,6 +1597,7 @@ private fun FeedHeader(
             TimelineTab("Following", AppIcons.People, timeline == FeedTimeline.FOLLOWING) { onTimeline(FeedTimeline.FOLLOWING) }
             Spacer(Modifier.weight(1f))
         }
+        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
     }
 }
 
