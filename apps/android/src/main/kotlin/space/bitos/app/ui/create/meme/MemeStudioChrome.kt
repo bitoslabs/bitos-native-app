@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -35,11 +35,18 @@ import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.core.studio.MemeMode
 
-/** Dedicated dark neutral studio surface so colors, outlines, and grades read accurately in Light & Dark themes. */
+/** Dedicated dark neutral studio surface tokens — applied end-to-end even in Light Mode. */
 internal val StudioCanvasBackdrop = Color(0xFF0B0B0F)
+internal val StudioChromeSurface = Color(0xFF121218)
+internal val StudioSurfaceElevated = Color(0xFF1C1C24)
+internal val StudioBorder = Color(0xFF2B2B36)
+internal val StudioTextPrimary = Color(0xFFF4F4F8)
+internal val StudioTextSecondary = Color(0xFFA0A0B0)
+internal val StudioDisabledFill = Color(0xFF23232D)
+internal val StudioDisabledText = Color(0xFF7C7C8A)
 
 /**
- * Single 48 dp Meme Studio top bar replacing the stacked 2-row chrome + mode pills.
+ * Single 48 dp Meme Studio top bar (always dark studio chrome).
  *
  * - Left: Close (`✕`) with silent draft auto-save + subtle `Saved ✓` status pill/dot.
  * - Center: Compact `[Video · GIF · Image]` segmented pill + compact Undo / Redo buttons.
@@ -61,10 +68,10 @@ internal fun MemeStudioTopBar(
     onPrimaryAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    androidx.compose.foundation.layout.Column(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(BitOSColors.background),
+            .background(StudioChromeSurface),
     ) {
         Row(
             modifier = Modifier
@@ -82,7 +89,7 @@ internal fun MemeStudioTopBar(
                 Icon(
                     AppIcons.Close,
                     contentDescription = "Close editor",
-                    tint = BitOSColors.textPrimary,
+                    tint = StudioTextPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -100,7 +107,7 @@ internal fun MemeStudioTopBar(
                 onPickMode = onPickMode,
             )
 
-            // Compact Undo / Redo (always visible when history exists, subtle dimmed when empty)
+            // Compact Undo / Redo (always visible when history exists)
             if (canUndo || canRedo) {
                 Spacer(Modifier.width(2.dp))
                 IconButton(
@@ -111,7 +118,7 @@ internal fun MemeStudioTopBar(
                     Icon(
                         AppIcons.Undo,
                         contentDescription = "Undo",
-                        tint = if (canUndo) BitOSColors.textPrimary else BitOSColors.textTertiary.copy(alpha = 0.5f),
+                        tint = if (canUndo) StudioTextPrimary else StudioDisabledText,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -123,7 +130,7 @@ internal fun MemeStudioTopBar(
                     Icon(
                         AppIcons.Redo,
                         contentDescription = "Redo",
-                        tint = if (canRedo) BitOSColors.textPrimary else BitOSColors.textTertiary.copy(alpha = 0.5f),
+                        tint = if (canRedo) StudioTextPrimary else StudioDisabledText,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -137,10 +144,9 @@ internal fun MemeStudioTopBar(
                     .height(32.dp)
                     .clip(RoundedCornerShape(99.dp))
                     .background(
-                        if (primaryEnabled) BitOSColors.primary else BitOSColors.surfaceElevated,
+                        if (primaryEnabled) BitOSColors.primary else StudioDisabledFill,
                     )
                     .clickable(enabled = primaryEnabled, onClick = onPrimaryAction)
-                    .alpha(if (primaryEnabled) 1f else 0.5f)
                     .padding(horizontal = 14.dp)
                     .semantics { contentDescription = "$primaryLabel — review and export or publish" },
                 contentAlignment = Alignment.Center,
@@ -149,12 +155,12 @@ internal fun MemeStudioTopBar(
                     text = primaryLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.W700,
-                    color = if (primaryEnabled) Color.Black else BitOSColors.textSecondary,
+                    color = if (primaryEnabled) Color.White else StudioDisabledText,
                     maxLines = 1,
                 )
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+        HorizontalDivider(thickness = 0.5.dp, color = StudioBorder)
     }
 }
 
@@ -169,7 +175,7 @@ private fun DraftStatusPill(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(BitOSColors.surface)
+                    .background(StudioSurfaceElevated)
                     .clickable(onClick = onClick)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
                     .semantics { contentDescription = "Saving draft" },
@@ -187,8 +193,8 @@ private fun DraftStatusPill(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(BitOSColors.success.copy(alpha = 0.14f))
-                    .border(0.5.dp, BitOSColors.success.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
+                    .background(BitOSColors.success.copy(alpha = 0.16f))
+                    .border(0.5.dp, BitOSColors.success.copy(alpha = 0.4f), RoundedCornerShape(99.dp))
                     .clickable(onClick = onClick)
                     .padding(horizontal = 7.dp, vertical = 3.dp)
                     .semantics { contentDescription = "Draft saved" },
@@ -214,7 +220,7 @@ private fun DraftStatusPill(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(BitOSColors.warning.copy(alpha = 0.14f))
+                    .background(BitOSColors.warning.copy(alpha = 0.16f))
                     .clickable(onClick = onClick)
                     .padding(horizontal = 7.dp, vertical = 3.dp)
                     .semantics { contentDescription = "Draft save failed" },
@@ -247,8 +253,8 @@ private fun CompactModeSegment(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(BitOSColors.surface)
-            .border(1.dp, BitOSColors.border.copy(alpha = 0.6f), RoundedCornerShape(99.dp))
+            .background(StudioSurfaceElevated)
+            .border(1.dp, StudioBorder, RoundedCornerShape(99.dp))
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +277,7 @@ private fun CompactModeSegment(
                     text = label,
                     fontSize = 11.sp,
                     fontWeight = if (active) FontWeight.W700 else FontWeight.W500,
-                    color = if (active) Color.Black else BitOSColors.textSecondary,
+                    color = if (active) Color.White else StudioTextSecondary,
                     maxLines = 1,
                 )
             }

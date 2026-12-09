@@ -58,6 +58,7 @@ struct CreateView: View {
     private let slotStore = MemeProjectStore()
     @Environment(AppEnvironment.self) private var environment
     @Environment(IdentityStore.self) private var identityStore
+    @Environment(\.dismiss) private var dismiss
 
     private var slots: [MemeProjectStore.SlotEntryUi] {
         _ = slotsRevision // recompute on revision bump (delete/editor close)
@@ -97,12 +98,9 @@ struct CreateView: View {
         }()
     }
 
-    private var quickActions: [QuickAction] {
+    private var groupedSourceActions: [QuickAction] {
         var rows: [QuickAction] = [
-            QuickAction(id: "camera", symbol: AppIcons.camera, title: "Record Bitz", description: "Record a portrait clip with segment control", enabled: true),
             QuickAction(id: "import", symbol: AppIcons.photo, title: "Import media", description: "Pick a video and polish it in the studio editor", enabled: true),
-            // M1 wave 1: the image editing core is live (export/publish next).
-            QuickAction(id: "meme", symbol: AppIcons.emoji, title: "Quick MEM", description: "Caption, look and stickers in seconds", enabled: true),
         ]
         if StudioFeatureFlags.soundSourcePicker {
             rows.append(QuickAction(id: "sound", symbol: AppIcons.musicNote, title: "Start with a sound", description: "Add your video after you choose a sound.", enabled: true))
@@ -147,20 +145,41 @@ struct CreateView: View {
     /// The hub list + covers, split out of `body` — the combined
     /// expression exceeded the type-checker's budget.
     private var hubScreen: some View {
-        List {
-            batchQueueSection
-            startTilesSection
-            templatesSection
-            sharedTemplatesSection
-            sharedSoundsSection
-            continueCreatingSection
-            quickActionsSection
-            projectLibrarySection
+        VStack(spacing: 0) {
+            // Sticky Create header with explicit Done action + 0.5pt hairline divider
+            HStack {
+                Text("Create")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(BitOSTheme.textPrimary)
+                Spacer(minLength: 0)
+                Button("Done") { dismiss() }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BitOSTheme.accent)
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 50)
+            .background(BitOSTheme.background)
+
+            Rectangle()
+                .fill(BitOSTheme.divider.opacity(0.6))
+                .frame(height: 0.5)
+
+            List {
+                batchQueueSection
+                startTilesSection
+                templatesSection
+                sharedTemplatesSection
+                sharedSoundsSection
+                continueCreatingSection
+                quickActionsSection
+                projectLibrarySection
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(BitOSTheme.background)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background(BitOSTheme.background)
-        .navigationTitle("Create")
+        .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $showCamera) {
             CameraScreen(
                 onCaptured: { data, _ in
@@ -478,9 +497,9 @@ struct CreateView: View {
     private var startTilesSection: some View {
                 Section {
                     HStack(spacing: BitOSTheme.Spacing.sm) {
-                        startTile(AppIcons.video, "Bitz", "camera") { showCamera = true }
-                        startTile(AppIcons.photo, "Meme", "quick edit") { showMeme = true }
-                        startTile(AppIcons.settings, "Batch", "mass produce") { massFlow = MassBatchFlow() }
+                        startTile(AppIcons.video, "Bitz", "Camera", tint: BitOSTheme.accent) { showCamera = true }
+                        startTile(AppIcons.photo, "Meme", "Quick edit", tint: Color(hex: 0xA855F7)) { showMeme = true }
+                        startTile(AppIcons.remix, "Batch", "Variations", tint: BitOSTheme.cyan) { massFlow = MassBatchFlow() }
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                     .listRowBackground(Color.clear)
@@ -505,13 +524,15 @@ struct CreateView: View {
     /// One rail card (split out — the inline ForEach body exceeded the
     /// type-checker's budget).
     private func templateCard(_ template: TemplateRow) -> some View {
-        Button {
+        let index = templateRows.firstIndex(where: { $0.id == template.id }) ?? 0
+        return Button {
             templateSeed = template.id
             showMeme = true
         } label: {
             TemplateCoverCard(
-                emoji: template.emoji, label: template.label,
-                gradient: StudioCoverGradient.gradient(at: templateRows.firstIndex(where: { $0.id == template.id }) ?? 0)
+                symbol: TemplateCoverCard.symbol(forTemplateId: template.id, index: index),
+                label: template.label,
+                tint: TemplateCoverCard.tint(at: index)
             )
         }
         .buttonStyle(.plain)
@@ -536,13 +557,15 @@ struct CreateView: View {
 
     /// One shared-rail card (split out with templateCard — same reason).
     private func sharedTemplateCard(_ row: SharedTemplateStore.Row, in rows: [SharedTemplateStore.Row]) -> some View {
-        Button {
+        let index = rows.firstIndex(where: { $0.id == row.id }) ?? 0
+        return Button {
             sharedSeed = (row.tagsJson, row.content)
             showMeme = true
         } label: {
             TemplateCoverCard(
-                emoji: row.emoji, label: row.label,
-                gradient: StudioCoverGradient.gradient(at: rows.firstIndex(where: { $0.id == row.id }) ?? 0),
+                symbol: AppIcons.remix,
+                label: row.label,
+                tint: TemplateCoverCard.tint(at: index),
                 priceLabel: row.priceLabel
             )
         }
@@ -569,7 +592,8 @@ struct CreateView: View {
     }
 
     private func sharedSoundCard(_ row: SharedSoundStore.Row, in rows: [SharedSoundStore.Row]) -> some View {
-        Button {
+        let index = rows.firstIndex(where: { $0.id == row.id }) ?? 0
+        return Button {
             soundSeed = MemeSoundSeed(
                 eventId: row.eventId,
                 authorPubkey: row.authorPubkey,
@@ -581,8 +605,9 @@ struct CreateView: View {
             showMeme = true
         } label: {
             TemplateCoverCard(
-                emoji: "♪", label: row.label,
-                gradient: StudioCoverGradient.gradient(at: rows.firstIndex(where: { $0.id == row.id }) ?? 0),
+                symbol: AppIcons.musicNote,
+                label: row.label,
+                tint: TemplateCoverCard.tint(at: index),
                 priceLabel: row.durationMs > 0 ? "\(row.durationMs / 1000)s · \(row.license)" : row.license
             )
         }
@@ -590,9 +615,8 @@ struct CreateView: View {
     }
 
     @ViewBuilder private var continueCreatingSection: some View {
-                // Continue creating (MST-018, EDT-001/002): ≤6 LRU slots.
                 if !slots.isEmpty {
-                    Section("Continue creating") {
+                    Section {
                         ForEach(slots) { slot in
                             SlotRow(slot: slot, poster: slotPoster(slot)) {
                                 resumeSlotId = slot.slotId
@@ -602,63 +626,98 @@ struct CreateView: View {
                                 slotsRevision += 1
                             }
                         }
+                    } header: {
+                        HStack {
+                            Text("Continue creating")
+                            Spacer()
+                            Text("\(slots.count) of 6 drafts")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(BitOSTheme.textTertiary)
+                        }
                     }
                 }
     }
 
     private var quickActionsSection: some View {
                 Section {
-                    ForEach(quickActions) { action in
-                        HStack(spacing: BitOSTheme.Spacing.md) {
-                            AppIcons.image(for: action.symbol)
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(BitOSTheme.accent)
-                                .frame(width: 42, height: 42)
-                                .background(BitOSTheme.accentContainer)
-                                .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.sm))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(action.title).font(.subheadline.weight(.semibold))
-                                Text(action.description)
-                                    .font(.caption)
-                                    .foregroundStyle(BitOSTheme.textSecondary)
+                    VStack(spacing: 0) {
+                        ForEach(Array(groupedSourceActions.enumerated()), id: \.element.id) { index, action in
+                            Button {
+                                guard action.enabled else { return }
+                                switch action.id {
+                                case "import": showImportPicker = true
+                                case "sound": showSoundPicker = true
+                                case "remix": showRemixPicker = true
+                                default: break
+                                }
+                            } label: {
+                                HStack(spacing: BitOSTheme.Spacing.md) {
+                                    HexIcon(
+                                        systemName: action.symbol,
+                                        size: 40,
+                                        background: sourceActionTint(action.id).opacity(0.15),
+                                        foreground: sourceActionTint(action.id)
+                                    )
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(action.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(BitOSTheme.textPrimary)
+                                        Text(action.description)
+                                            .font(.caption)
+                                            .foregroundStyle(BitOSTheme.textSecondary)
+                                            .lineLimit(2)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: AppIcons.chevronRight)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(BitOSTheme.textTertiary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .frame(minHeight: 52)
+                                .contentShape(Rectangle())
                             }
-                            Spacer()
-                            if !action.enabled {
-                                Text("Soon")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(BitOSTheme.textSecondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(BitOSTheme.surfaceOverlay))
-                            }
-                        }
-                        .opacity(action.enabled ? 1 : 0.55)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard action.enabled else { return }
-                            switch action.id {
-                            case "camera": showCamera = true
-                            case "import": showImportPicker = true
-                            case "meme": showMeme = true
-                            // MEM-003c/MEM-005b: source-first entries.
-                            case "sound": showSoundPicker = true
-                            case "remix": showRemixPicker = true
-                            default: break
+                            .buttonStyle(.plain)
+                            .opacity(action.enabled ? 1 : 0.55)
+
+                            if index < groupedSourceActions.count - 1 {
+                                Rectangle()
+                                    .fill(BitOSTheme.divider)
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 66)
                             }
                         }
                     }
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(BitOSTheme.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(BitOSTheme.border.opacity(0.45), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                    .listRowBackground(Color.clear)
                 }
+    }
+
+    private func sourceActionTint(_ id: String) -> Color {
+        switch id {
+        case "import": return BitOSTheme.accent
+        case "sound": return Color(hex: 0xA855F7)
+        case "remix": return BitOSTheme.cyan
+        default: return BitOSTheme.accent
+        }
     }
 
     private var projectLibrarySection: some View {
                 Section {
-                    VStack(alignment: .leading, spacing: BitOSTheme.Spacing.xs) {
-                        Text("Project library").font(.subheadline.weight(.semibold))
-                        Text("Drafts live on-device by default. The library lists projects, storage usage and recovery state once the editor phase lands.")
-                            .font(.caption)
-                            .foregroundStyle(BitOSTheme.textSecondary)
-                    }
+                    Text("Drafts stay private on this device")
+                        .font(.caption)
+                        .foregroundStyle(BitOSTheme.textTertiary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .listRowBackground(Color.clear)
                 }
     }
 
@@ -682,22 +741,35 @@ struct CreateView: View {
     /// One "Start something new" tile (scr-home 3-up grid).
     private func startTile(
         _ symbol: String, _ title: LocalizedStringKey, _ subtitle: LocalizedStringKey,
+        tint: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: BitOSTheme.Spacing.xs) {
-                AppIcons.image(for: symbol)
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(BitOSTheme.accent)
-                Text(title).font(.subheadline.weight(.bold))
+                HexIcon(
+                    systemName: symbol,
+                    size: 44,
+                    background: tint.opacity(0.16),
+                    foreground: tint
+                )
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(BitOSTheme.textPrimary)
                 Text(subtitle)
                     .font(.caption2)
                     .foregroundStyle(BitOSTheme.textSecondary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, BitOSTheme.Spacing.sm)
-            .background(BitOSTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.md))
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(BitOSTheme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(BitOSTheme.border.opacity(0.45), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -803,25 +875,43 @@ enum StudioCoverGradient {
     }
 }
 
-/// scr-home template card: gradient cover with the pack emoji, label
-/// row, and the zap-priced sats chip on marketplace templates.
+/// scr-home template card: true 1:1 `HexIcon` (48pt) with crisp SF Symbol
+/// inside a 1pt bordered 16pt rounded card (no stretched hexes, no mixed emoji).
 struct TemplateCoverCard: View {
-    let emoji: String
+    let symbol: String
     let label: String
-    let gradient: LinearGradient
+    let tint: Color
     var priceLabel: String?
 
+    private static let tints: [Color] = [
+        BitOSTheme.accent,
+        Color(hex: 0xA855F7),
+        BitOSTheme.cyan,
+        Color(hex: 0x10B981),
+    ]
+
+    static func tint(at index: Int) -> Color {
+        tints[((index % tints.count) + tints.count) % tints.count]
+    }
+
+    static func symbol(forTemplateId id: String, index: Int) -> String {
+        let lower = id.lowercased()
+        if lower.contains("zap") || lower.contains("lightning") { return AppIcons.zap }
+        if lower.contains("fee") || lower.contains("chart") { return AppIcons.chart }
+        if lower.contains("hodl") || lower.contains("hold") { return AppIcons.shieldCheck }
+        if lower.contains("caption") { return AppIcons.captions }
+        let fallbacks = ["textformat.size", AppIcons.zap, AppIcons.chart, AppIcons.remix]
+        return fallbacks[((index % fallbacks.count) + fallbacks.count) % fallbacks.count]
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                // Hex-clipped gradient plate (HexIcon/settings-tile geometry).
-                gradient
-                    .clipShape(HexShape())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                Text(emoji).font(.title2)
-            }
-            .frame(width: 88, height: 56)
+        VStack(spacing: 8) {
+            HexIcon(
+                systemName: symbol,
+                size: 48,
+                background: tint.opacity(0.16),
+                foreground: tint
+            )
             if let priceLabel {
                 HStack(spacing: 2) {
                     AppIcons.image(for: AppIcons.zap)
@@ -832,20 +922,26 @@ struct TemplateCoverCard: View {
                 }
                 .foregroundStyle(Color(hex: 0xFFB000))
                 .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(Color.black.opacity(0.35)))
-                .padding(.top, 4)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(BitOSTheme.accent.opacity(0.14)))
             }
             Text(label)
                 .font(.caption.weight(.semibold))
+                .foregroundStyle(BitOSTheme.textPrimary)
                 .lineLimit(1)
-                .padding(.top, 4)
-                .padding(.bottom, BitOSTheme.Spacing.xs)
-                .padding(.horizontal, BitOSTheme.Spacing.xs)
         }
-        .frame(width: 88, alignment: .leading)
-        .background(BitOSTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.sm))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .frame(width: 104)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(BitOSTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(BitOSTheme.border.opacity(0.45), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

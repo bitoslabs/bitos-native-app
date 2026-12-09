@@ -30,19 +30,19 @@ struct MemeStudioContextBar: View {
             contextButton(
                 symbol: "plus.square.on.square",
                 label: "Duplicate",
-                tint: .white.opacity(0.92),
+                tint: MemeStudioSurface.textPrimary,
                 action: onDuplicate
             )
             contextButton(
                 symbol: "arrow.up.square",
                 label: "Layer up",
-                tint: .white.opacity(0.92),
+                tint: MemeStudioSurface.textPrimary,
                 action: onLayerUp
             )
             contextButton(
                 symbol: "arrow.down.square",
                 label: "Layer down",
-                tint: .white.opacity(0.92),
+                tint: MemeStudioSurface.textPrimary,
                 action: onLayerDown
             )
             divider
@@ -57,11 +57,11 @@ struct MemeStudioContextBar: View {
         .padding(.vertical, 4)
         .background(
             Capsule()
-                .fill(MemeStudioSurface.floatingBar.opacity(0.95))
+                .fill(MemeStudioSurface.floatingBar.opacity(0.96))
         )
         .overlay(
             Capsule()
-                .strokeBorder(BitOSTheme.border.opacity(0.55), lineWidth: 1)
+                .strokeBorder(MemeStudioSurface.border, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         .opacity(isGestureActive ? 0.28 : 1)

@@ -28,10 +28,10 @@ struct MemeStudioStarterGrid: View {
                 VStack(spacing: 4) {
                     Text("Start creating")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("Pick a 1-tap starter or import your own media")
+                        .foregroundStyle(MemeStudioSurface.textPrimary)
+                    Text("Choose a starter layout or pick your own media")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.62))
+                        .foregroundStyle(MemeStudioSurface.textSecondary)
                         .multilineTextAlignment(.center)
                 }
 
@@ -79,12 +79,15 @@ struct MemeStudioStarterGrid: View {
 
                 // Quick secondary row so Pick Media, Browse GIFs, and Blank Canvas
                 // remain 1 tap away even when Resume Draft occupies card 4.
-                HStack(spacing: 8) {
-                    if latestDraft != nil {
-                        secondaryPill(icon: AppIcons.photo, label: "Pick Media", action: onPickMedia)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if latestDraft != nil {
+                            secondaryPill(icon: AppIcons.photo, label: "Pick Media", action: onPickMedia)
+                        }
+                        secondaryPill(icon: AppIcons.gifLibrary, label: "Browse GIFs", action: onBrowseGifs)
+                        secondaryPill(icon: "rectangle.on.rectangle", label: "Blank", action: onBlankCanvas)
                     }
-                    secondaryPill(icon: AppIcons.gifLibrary, label: "Browse GIFs", action: onBrowseGifs)
-                    secondaryPill(icon: "rectangle.on.rectangle", label: "Blank", action: onBlankCanvas)
+                    .padding(.horizontal, 16)
                 }
             }
             .padding(.horizontal, 16)
@@ -125,11 +128,11 @@ struct MemeStudioStarterGrid: View {
             .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
+                    .fill(MemeStudioSurface.elevated)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                    .strokeBorder(MemeStudioSurface.border, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
@@ -143,18 +146,18 @@ struct MemeStudioStarterGrid: View {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
             }
-            .foregroundStyle(Color.white.opacity(0.82))
-            .padding(.horizontal, 11)
+            .foregroundStyle(MemeStudioSurface.textPrimary)
+            .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(
                 Capsule()
-                    .fill(Color.white.opacity(0.08))
+                    .fill(MemeStudioSurface.elevated)
             )
             .overlay(
                 Capsule()
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                    .strokeBorder(MemeStudioSurface.pillBorder, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

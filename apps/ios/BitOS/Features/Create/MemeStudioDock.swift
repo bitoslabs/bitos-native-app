@@ -72,10 +72,10 @@ struct MemeStudioDock: View {
                             .minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(isActive ? BitOSTheme.accent : BitOSTheme.textSecondary)
+                    .foregroundStyle(isActive ? BitOSTheme.accent : MemeStudioSurface.textSecondary)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isActive ? BitOSTheme.accent.opacity(0.14) : Color.clear)
+                            .fill(isActive ? BitOSTheme.accent.opacity(0.16) : Color.clear)
                     )
                     .contentShape(Rectangle())
                 }
@@ -95,7 +95,7 @@ struct MemeStudioDock: View {
                 }
                 .frame(width: isTimelineMode ? 48 : nil)
                 .frame(maxWidth: isTimelineMode ? nil : .infinity, minHeight: 48)
-                .foregroundStyle(BitOSTheme.textSecondary)
+                .foregroundStyle(MemeStudioSurface.textSecondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -103,10 +103,10 @@ struct MemeStudioDock: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
-        .background(BitOSTheme.surface)
+        .background(MemeStudioSurface.chromeBackground)
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(BitOSTheme.divider)
+                .fill(MemeStudioSurface.border)
                 .frame(height: 0.5)
         }
     }
@@ -141,7 +141,7 @@ struct MemeStudioToolRail: View {
                             .minimumScaleFactor(0.8)
                     }
                     .frame(width: 56, height: 52)
-                    .foregroundStyle(isActive ? BitOSTheme.accent : BitOSTheme.textSecondary)
+                    .foregroundStyle(isActive ? BitOSTheme.accent : MemeStudioSurface.textSecondary)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(isActive ? BitOSTheme.accent.opacity(0.16) : Color.clear)
@@ -164,7 +164,7 @@ struct MemeStudioToolRail: View {
                         .font(.system(size: 10, weight: .semibold))
                 }
                 .frame(width: 56, height: 48)
-                .foregroundStyle(BitOSTheme.textSecondary)
+                .foregroundStyle(MemeStudioSurface.textSecondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -173,10 +173,10 @@ struct MemeStudioToolRail: View {
         .padding(.vertical, 10)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(BitOSTheme.surface)
+        .background(MemeStudioSurface.chromeBackground)
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(BitOSTheme.divider)
+                .fill(MemeStudioSurface.border)
                 .frame(width: 0.5)
         }
     }
@@ -221,38 +221,37 @@ struct MemeStudioInspectorPanel: View {
                         .foregroundStyle(BitOSTheme.accent)
                     Text(category.label)
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(BitOSTheme.textPrimary)
+                        .foregroundStyle(MemeStudioSurface.textPrimary)
                     Spacer(minLength: 0)
                 }
 
                 categoryActions
 
                 if let selectedOverlay {
-                    Divider().overlay(BitOSTheme.divider)
+                    Divider().overlay(MemeStudioSurface.border)
                     selectedSummaryCard(selectedOverlay)
                 }
 
-                Divider().overlay(BitOSTheme.divider)
+                Divider().overlay(MemeStudioSurface.border)
 
                 HStack(spacing: 8) {
-                    AppChip(
-                        title: "Save copy",
-                        brand: false,
+                    studioDarkPill(
+                        icon: AppIcons.save,
+                        label: "Save copy",
                         enabled: hasMedia,
-                        leadingSymbol: AppIcons.save,
-                        onClick: onOpenExport
+                        action: onOpenExport
                     )
-                    AppChip(
-                        title: "More",
-                        brand: false,
-                        leadingSymbol: AppIcons.moreIcon,
-                        onClick: onOpenMore
+                    studioDarkPill(
+                        icon: AppIcons.moreIcon,
+                        label: "More",
+                        enabled: true,
+                        action: onOpenMore
                     )
                 }
             }
             .padding(14)
         }
-        .background(BitOSTheme.surface)
+        .background(MemeStudioSurface.chromeBackground)
     }
 
     @ViewBuilder
@@ -391,24 +390,58 @@ struct MemeStudioInspectorPanel: View {
             Text("SELECTED LAYER")
                 .font(.system(size: 10, weight: .bold))
                 .tracking(0.6)
-                .foregroundStyle(BitOSTheme.textTertiary)
+                .foregroundStyle(MemeStudioSurface.textSecondary)
             HStack(spacing: 8) {
                 if !overlay.isSticker && !overlay.isImage {
-                    AppChip(
-                        title: "Edit text",
-                        brand: true,
-                        leadingSymbol: "pencil",
-                        onClick: onEditSelected
+                    studioDarkPill(
+                        icon: "pencil",
+                        label: "Edit text",
+                        accent: true,
+                        enabled: true,
+                        action: onEditSelected
                     )
                 }
-                AppChip(
-                    title: "Move / Rotate",
-                    brand: false,
-                    leadingSymbol: "move",
-                    onClick: onOpenPrecision
+                studioDarkPill(
+                    icon: "move",
+                    label: "Move / Rotate",
+                    enabled: true,
+                    action: onOpenPrecision
                 )
             }
         }
+    }
+
+    private func studioDarkPill(
+        icon: String,
+        label: String,
+        accent: Bool = false,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(accent ? BitOSTheme.accent : MemeStudioSurface.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(
+                Capsule().fill(accent ? BitOSTheme.accent.opacity(0.16) : MemeStudioSurface.elevated)
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    accent ? BitOSTheme.accent.opacity(0.45) : MemeStudioSurface.pillBorder,
+                    lineWidth: 1
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
     }
 
     private func actionCard(
@@ -424,17 +457,17 @@ struct MemeStudioInspectorPanel: View {
                 HexIcon(
                     systemName: icon,
                     size: 36,
-                    background: accent ? BitOSTheme.accent.opacity(0.2) : BitOSTheme.surfaceElevated,
-                    foreground: accent ? BitOSTheme.accent : BitOSTheme.textPrimary
+                    background: accent ? BitOSTheme.accent.opacity(0.2) : MemeStudioSurface.elevated,
+                    foreground: accent ? BitOSTheme.accent : MemeStudioSurface.textPrimary
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BitOSTheme.textPrimary)
+                        .foregroundStyle(MemeStudioSurface.textPrimary)
                         .lineLimit(1)
                     Text(subtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(BitOSTheme.textTertiary)
+                        .foregroundStyle(MemeStudioSurface.textSecondary)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -442,12 +475,12 @@ struct MemeStudioInspectorPanel: View {
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(BitOSTheme.surfaceElevated.opacity(0.7))
+                    .fill(MemeStudioSurface.elevated)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        accent ? BitOSTheme.accent.opacity(0.45) : BitOSTheme.border.opacity(0.45),
+                        accent ? BitOSTheme.accent.opacity(0.5) : MemeStudioSurface.border,
                         lineWidth: 1
                     )
             )

@@ -2830,7 +2830,7 @@ fun MemeEditorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BitOSColors.background)
+            .background(StudioChromeSurface)
             .statusBarsPadding()
             .focusable()
             .onKeyEvent(editorKeyHandler),
@@ -3213,7 +3213,6 @@ fun MemeEditorScreen(
             } else if (current == null && pinnedCanvasTerms == null && !gifMode && !videoMode) {
                 MemeStudioEmptyState(
                     title = emptyState.title,
-                    subtitle = emptyState.body,
                     hasSavedDraft = latestSavedSlot != null,
                     savedDraftLabel = latestSavedSlot?.label,
                     onClassicMeme = ::applyClassicMemeStarter,
@@ -3232,7 +3231,7 @@ fun MemeEditorScreen(
                 val soundFirstState = remember { StudioEmptyState.decodeSoundFirst() }
                 MemeStudioEmptyState(
                     title = if (soundFirst) soundFirstState.title else emptyState.title,
-                    subtitle = if (soundFirst) soundFirstState.body else emptyState.body,
+                    subtitle = if (soundFirst) soundFirstState.body else "Choose a starter layout or pick your own media",
                     hasSavedDraft = latestSavedSlot != null,
                     savedDraftLabel = latestSavedSlot?.label,
                     onClassicMeme = ::applyClassicMemeStarter,
@@ -3306,7 +3305,6 @@ fun MemeEditorScreen(
             } else if (gifMode && gifFrames.isEmpty()) {
                 MemeStudioEmptyState(
                     title = emptyState.title,
-                    subtitle = emptyState.body,
                     hasSavedDraft = latestSavedSlot != null,
                     savedDraftLabel = latestSavedSlot?.label,
                     onClassicMeme = ::applyClassicMemeStarter,
@@ -3657,24 +3655,24 @@ fun MemeEditorScreen(
                 Text(
                     "Rendering…",
                     style = MaterialTheme.typography.labelSmall,
-                    color = BitOSColors.textSecondary,
+                    color = StudioTextSecondary,
                 )
             }
 
                 state.selectedOverlayId != null && editingOverlayId == null -> Text(
                 "drag · scale · rotate",
                 style = MaterialTheme.typography.labelSmall,
-                color = BitOSColors.textTertiary,
+                color = StudioTextSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().background(StudioChromeSurface).padding(bottom = 2.dp),
             )
 
                 blankVideoActive && !blankVideoHasContent -> Text(
                 "Add text, stickers, layers, sound or a soundtrack to export & publish",
                 style = MaterialTheme.typography.labelSmall,
-                color = BitOSColors.textTertiary,
+                color = StudioTextSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().background(StudioChromeSurface).padding(bottom = 2.dp),
             )
         }
         }
@@ -4473,17 +4471,17 @@ fun MemeEditorScreen(
             it == space.bitos.app.ui.feed.MemePublishPhase.UPLOADING ||
                 it == space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING
         }
-        // Bottom keeps a slim disabled-state notice only; the action itself
-        // is the header Next button. Hidden while composing (the typing
-        // dock owns the bottom edge above the keyboard).
-        if (editingOverlayId == null && (!hasMedia || publishBusy)) {
+        // Show transient publishing indicator only; empty-state guidance lives
+        // inside MemeStudioEmptyState so the dock sits flush above the nav bar.
+        if (editingOverlayId == null && publishBusy) {
             Text(
-                if (hasMedia) "publishing…" else "pick a clip, image or frames first",
+                "Publishing…",
                 style = MaterialTheme.typography.labelSmall,
-                color = BitOSColors.textSecondary,
+                color = StudioTextSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(StudioChromeSurface)
                     .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.xs)
                     .navigationBarsPadding(),
             )

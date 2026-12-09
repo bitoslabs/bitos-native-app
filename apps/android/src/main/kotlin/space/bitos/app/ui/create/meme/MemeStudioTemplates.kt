@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -35,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import space.bitos.app.ui.components.HexShape
-import space.bitos.app.ui.designsystem.AppChip
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
@@ -53,7 +50,7 @@ import space.bitos.core.studio.MemeTemplates
 @Composable
 internal fun MemeStudioEmptyState(
     title: String,
-    subtitle: String,
+    subtitle: String = "Choose a starter layout or pick your own media",
     hasSavedDraft: Boolean,
     savedDraftLabel: String?,
     onClassicMeme: () -> Unit,
@@ -70,11 +67,12 @@ internal fun MemeStudioEmptyState(
             .fillMaxWidth()
             .widthIn(max = 520.dp)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.md),
+            .padding(vertical = BitOSSpacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -82,18 +80,20 @@ internal fun MemeStudioEmptyState(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.W700,
-                color = Color.White,
+                color = StudioTextPrimary,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF9C9CA8),
+                color = StudioTextSecondary,
             )
         }
 
         // 2×2 Quick Starter Grid
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -151,42 +151,57 @@ internal fun MemeStudioEmptyState(
             }
         }
 
-        // Secondary quick actions (Pick Media when Resume Draft occupies card 4, plus Browse GIFs)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (hasSavedDraft && onResumeDraft != null) {
-                AppChip(
-                    text = "Pick Media",
-                    leadingIcon = AppIcons.Photo,
-                    onClick = onPickMedia,
-                )
-            }
-            if (onBrowseGifs != null) {
-                AppChip(
-                    text = "Browse GIFs",
-                    leadingIcon = AppIcons.Gif,
-                    onClick = onBrowseGifs,
-                )
+        // Secondary quick actions (dark studio pills)
+        if ((hasSavedDraft && onResumeDraft != null) || onBrowseGifs != null) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasSavedDraft && onResumeDraft != null) {
+                    StudioDarkChip(
+                        text = "Pick Media",
+                        leadingIcon = AppIcons.Photo,
+                        onClick = onPickMedia,
+                    )
+                }
+                if (onBrowseGifs != null) {
+                    StudioDarkChip(
+                        text = "Browse GIFs",
+                        leadingIcon = AppIcons.Gif,
+                        onClick = onBrowseGifs,
+                    )
+                }
             }
         }
 
-        // Quick preset template chips
+        // Dark studio preset template pills with balanced horizontal padding
         if (onTemplate != null) {
             LazyRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
                 items(MemeTemplates.PACK, key = { it.id }) { tpl ->
-                    AppChip(
-                        text = "${tpl.emoji} ${tpl.label}",
+                    StudioDarkChip(
+                        text = tpl.label,
+                        leadingIcon = templateVectorIcon(tpl.id),
                         onClick = { onTemplate(tpl.id) },
                     )
                 }
             }
         }
     }
+}
+
+private fun templateVectorIcon(templateId: String): ImageVector = when (templateId) {
+    "classic" -> AppIcons.Captions
+    "zap-receipt" -> AppIcons.Zap
+    "fee-market" -> AppIcons.Flame
+    "hold" -> AppIcons.Sparkles
+    "number-go-up" -> AppIcons.Algorithm
+    "sticker-btc" -> AppIcons.StickerEmoji
+    else -> AppIcons.Looks
 }
 
 @Composable
@@ -202,8 +217,8 @@ private fun StarterTemplateCard(
     Column(
         modifier = modifier
             .clip(shape)
-            .background(Color(0xFF15151C))
-            .border(1.dp, Color(0xFF282834), shape)
+            .background(StudioSurfaceElevated)
+            .border(1.dp, StudioBorder, shape)
             .clickable(onClick = onClick)
             .padding(12.dp)
             .semantics { contentDescription = "$title — $subtitle" },
@@ -211,7 +226,7 @@ private fun StarterTemplateCard(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(HexShape())
                 .background(accent.copy(alpha = 0.16f))
                 .border(1.dp, accent.copy(alpha = 0.42f), HexShape()),
@@ -221,7 +236,7 @@ private fun StarterTemplateCard(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,14 +244,14 @@ private fun StarterTemplateCard(
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.W700,
-                color = Color.White,
+                color = StudioTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
-                color = Color(0xFF9C9CA8),
+                color = StudioTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

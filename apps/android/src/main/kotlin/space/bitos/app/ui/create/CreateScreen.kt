@@ -6,7 +6,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +70,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import space.bitos.app.ui.components.HexShape
 import space.bitos.app.ui.create.meme.MemeRaster
+import space.bitos.app.ui.designsystem.AdaptiveContentFrame
+import space.bitos.app.ui.settings.HexIconTile
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
 import space.bitos.app.ui.theme.BitOSSpacing
@@ -175,12 +180,32 @@ private data class StartTile(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val title: String,
     val subtitle: String,
+    val tint: Color,
 )
 
 private val startTiles = listOf(
-    StartTile(space.bitos.app.ui.theme.AppIcons.Video, "Bitz", "camera"),
-    StartTile(space.bitos.app.ui.theme.AppIcons.Photo, "Meme", "quick edit"),
-    StartTile(space.bitos.app.ui.theme.AppIcons.Settings, "Batch", "mass produce"),
+    StartTile(space.bitos.app.ui.theme.AppIcons.Video, "Bitz", "Camera", Color(0xFFF7931A)),
+    StartTile(space.bitos.app.ui.theme.AppIcons.Photo, "Meme", "Quick edit", Color(0xFFBF5AF2)),
+    StartTile(space.bitos.app.ui.theme.AppIcons.Sparkles, "Batch", "Variations", Color(0xFF5AC8FA)),
+)
+
+private fun createHubTemplateIcon(id: String): androidx.compose.ui.graphics.vector.ImageVector = when (id) {
+    "classic" -> AppIcons.Captions
+    "zap-receipt" -> AppIcons.Zap
+    "fee-market" -> AppIcons.Flame
+    "hold" -> AppIcons.Sparkles
+    "number-go-up" -> AppIcons.Algorithm
+    "sticker-btc" -> AppIcons.StickerEmoji
+    else -> AppIcons.Looks
+}
+
+private val createHubTemplateTints = listOf(
+    Color(0xFFF7931A),
+    Color(0xFFBF5AF2),
+    Color(0xFF5AC8FA),
+    Color(0xFF34C759),
+    Color(0xFFFF2D92),
+    Color(0xFFFF9500),
 )
 
 /** scr-home template cover gradients (honeycomb.css `grad-*`) — the same
@@ -573,26 +598,47 @@ fun CreateScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BitOSColors.background)
-            .verticalScroll(rememberScrollState())
-            .padding(BitOSSpacing.screen),
-        verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
+            .background(BitOSColors.background),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Create", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+        // Sticky Create top bar with hairline divider
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BitOSSpacing.screen, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Create",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.W800,
+                color = BitOSColors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
             androidx.compose.material3.TextButton(onClick = onClose) {
-                Text("Done", color = BitOSColors.primary, fontWeight = FontWeight.W600)
+                Text("Done", color = BitOSColors.primary, fontWeight = FontWeight.W700)
             }
         }
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 0.5.dp,
+            color = BitOSColors.divider.copy(alpha = 0.6f),
+        )
 
-        // Start something new (scr-home tiles): camera · quick MEM · batch —
-        // tiles sit directly under their header (iOS hub order parity).
-        Text("Start something new", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
+        AdaptiveContentFrame(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(BitOSSpacing.screen),
+            verticalArrangement = Arrangement.spacedBy(BitOSSpacing.md),
+        ) {
+        // Start something new (scr-home tiles): Bitz · Meme · Batch
+        Text("Start something new", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W700)
         Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
             startTiles.forEachIndexed { index, tile ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = BitOSColors.surface,
+                    border = BorderStroke(1.dp, BitOSColors.border.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .weight(1f)
                         .clickable(onClickLabel = tile.title) {
@@ -607,63 +653,61 @@ fun CreateScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BitOSSpacing.base),
+                            .padding(vertical = BitOSSpacing.base, horizontal = BitOSSpacing.sm),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        androidx.compose.material3.Icon(
-                            tile.icon,
-                            contentDescription = null,
-                            tint = BitOSColors.primary,
-                            modifier = Modifier.size(26.dp),
+                        HexIconTile(
+                            icon = tile.icon,
+                            tint = tile.tint,
+                            size = 44,
                         )
-                        Spacer(Modifier.height(BitOSSpacing.xs))
-                        Text(tile.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.W700)
-                        Text(tile.subtitle, style = MaterialTheme.typography.labelSmall, color = BitOSColors.textSecondary)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(tile.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.W700)
+                            Text(tile.subtitle, style = MaterialTheme.typography.labelSmall, color = BitOSColors.textSecondary)
+                        }
                     }
                 }
             }
         }
 
-        // Templates rail (MST-040): the seeded built-in pack.
-        Text("Templates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
+        // Templates rail (MST-040): true 1:1 HexIconTile + crisp vector AppIcons.
+        Text("Templates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W700)
         Row(
             horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         ) {
             space.bitos.core.studio.MemeTemplates.PACK.forEachIndexed { index, template ->
+                val tint = createHubTemplateTints[index % createHubTemplateTints.size]
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = BitOSColors.surface,
+                    border = BorderStroke(1.dp, BitOSColors.border.copy(alpha = 0.45f)),
                     modifier = Modifier
-                        .width(96.dp)
+                        .width(104.dp)
                         .clickable(onClickLabel = template.label) {
                             templateSeed = template
                             showMeme = true
                         },
                 ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(60.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // Hex-clipped gradient plate (settings-icon geometry).
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                    .clip(HexPlateShape)
-                                    .background(studioCoverBrush(index)),
-                            )
-                            Text(template.emoji, style = MaterialTheme.typography.headlineMedium)
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HexIconTile(
+                            icon = createHubTemplateIcon(template.id),
+                            tint = tint,
+                            size = 48,
+                        )
                         Text(
                             template.label,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.W600,
+                            color = BitOSColors.textPrimary,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
                         )
                     }
                 }
@@ -672,89 +716,88 @@ fun CreateScreen(
 
         // Shared templates (MST-045): relay-fetched kind-30078 pack.
         if (sharedRows.isNotEmpty()) {
-            Text("Shared templates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
+            Text("Shared templates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W700)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
                 sharedRows.forEachIndexed { index, row ->
+                    val tint = createHubTemplateTints[index % createHubTemplateTints.size]
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = BitOSColors.surface,
+                        border = BorderStroke(1.dp, BitOSColors.border.copy(alpha = 0.45f)),
                         modifier = Modifier
-                            .width(96.dp)
+                            .width(104.dp)
                             .clickable(onClickLabel = row.label) {
                                 sharedSeed = row.tagsJson to row.content
                                 showMeme = true
                             },
                     ) {
-                        Column {
-                            Box(
+                        Box {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                // Hex-clipped gradient plate (settings-icon geometry).
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                        .clip(HexPlateShape)
-                                        .background(studioCoverBrush(index)),
+                                HexIconTile(
+                                    icon = AppIcons.Looks,
+                                    tint = tint,
+                                    size = 48,
                                 )
-                                Text(row.emoji, style = MaterialTheme.typography.headlineMedium)
-                                if (row.priceSats > 0) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(4.dp)
-                                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                                    ) {
-                                        androidx.compose.material3.Icon(
-                                            space.bitos.app.ui.theme.AppIcons.Zap,
-                                            contentDescription = null,
-                                            tint = Color(0xFFFFB000),
-                                            modifier = Modifier.size(9.dp),
-                                        )
-                                        Text(
-                                            "${row.priceSats}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFFFB000),
-                                            fontWeight = FontWeight.W700,
-                                        )
-                                    }
+                                Text(
+                                    row.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.W600,
+                                    color = BitOSColors.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (row.priceSats > 0) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        space.bitos.app.ui.theme.AppIcons.Zap,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFB000),
+                                        modifier = Modifier.size(9.dp),
+                                    )
+                                    Text(
+                                        "${row.priceSats}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFB000),
+                                        fontWeight = FontWeight.W700,
+                                    )
                                 }
                             }
-                            Text(
-                                row.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.W600,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
-                            )
                         }
                     }
                 }
             }
         }
 
-        // Shared sounds (MST-047 W2): relay-fetched kind-30078 licensed
-        // library — license chip + duration on every row; tap = "Use
-        // sound" through the Wave C/D audio-only seed path.
+        // Shared sounds (MST-047 W2): relay-fetched kind-30078 licensed library.
         if (sharedSoundRows.isNotEmpty()) {
-            Text("Shared sounds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
+            Text("Shared sounds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W700)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-                sharedSoundRows.forEach { row ->
+                sharedSoundRows.forEachIndexed { index, row ->
+                    val tint = createHubTemplateTints[index % createHubTemplateTints.size]
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = BitOSColors.surface,
+                        border = BorderStroke(1.dp, BitOSColors.border.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .width(128.dp)
                             .clickable(onClickLabel = "Use sound ${row.label}") {
@@ -769,50 +812,41 @@ fun CreateScreen(
                                 showMeme = true
                             },
                     ) {
-                        Column {
-                            Box(
+                        Box {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                        .clip(HexPlateShape)
-                                        .background(studioCoverBrush(sharedSoundRows.indexOf(row))),
-                                )
-                                Icon(
-                                    space.bitos.app.ui.theme.AppIcons.MusicNote,
-                                    contentDescription = null,
-                                    tint = BitOSColors.textPrimary,
-                                    modifier = Modifier.size(26.dp),
+                                HexIconTile(
+                                    icon = AppIcons.MusicNote,
+                                    tint = tint,
+                                    size = 44,
                                 )
                                 Text(
-                                    row.license,
+                                    row.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.W600,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    if (row.durationMs > 0) "${row.durationMs / 1000}s · use sound" else "Use sound",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = BitOSColors.textSecondary,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    maxLines = 1,
                                 )
                             }
                             Text(
-                                row.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.W600,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = BitOSSpacing.xs, vertical = 2.dp),
-                            )
-                            Text(
-                                if (row.durationMs > 0) "♪ ${row.durationMs / 1000}s · use sound" else "♪ use sound",
+                                row.license,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BitOSColors.textSecondary,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = BitOSSpacing.xs),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .background(BitOSColors.surfaceElevated, RoundedCornerShape(50))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                         }
                     }
@@ -881,11 +915,12 @@ fun CreateScreen(
                 Text(
                     "Continue creating",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.W600,
+                    fontWeight = FontWeight.W700,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "≤ ${space.bitos.core.studio.MemeSlots.MAX_SLOTS} WIP",
+                    if (slots.isEmpty()) "Saved drafts"
+                    else "${slots.size} of ${space.bitos.core.studio.MemeSlots.MAX_SLOTS} drafts",
                     style = MaterialTheme.typography.labelSmall,
                     color = BitOSColors.textSecondary,
                 )
@@ -961,75 +996,113 @@ fun CreateScreen(
             }
         }
 
-        actions.forEach { action ->
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = BitOSColors.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (action.enabled) 1f else 0.55f)
-                    .then(
-                        if (action.enabled) {
-                            Modifier.clickable(onClickLabel = action.title) {
-                                when (action.id) {
-                                    "import" -> importPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                    )
-                                    // MEM-003c/MEM-005b: source-first entries.
-                                    "sound" -> showSoundPicker = true
-                                    "remix" -> showRemixPicker = true
-                                }
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .semantics { contentDescription = "${action.title}, ${action.subtitle}" },
-            ) {
-                Row(
-                    modifier = Modifier.padding(BitOSSpacing.base),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = BitOSColors.primaryContainer) {
-                        Box(Modifier.padding(10.dp)) {
-                            action.icon(Modifier.size(22.dp))
-                        }
+        // Unified grouped card for Import media · Start with a sound · Remix a Bitz
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = BitOSColors.surface,
+            border = BorderStroke(1.dp, BitOSColors.border.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                actions.forEachIndexed { index, action ->
+                    val actionIcon = when (action.id) {
+                        "import" -> AppIcons.Photo
+                        "sound" -> AppIcons.MusicNote
+                        "remix" -> AppIcons.Remix
+                        else -> AppIcons.Sparkles
                     }
-                    Spacer(Modifier.width(BitOSSpacing.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(action.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
-                        Text(action.description, style = MaterialTheme.typography.bodySmall, color = BitOSColors.textSecondary)
+                    val actionTint = when (action.id) {
+                        "import" -> BitOSColors.primary
+                        "sound" -> Color(0xFFBF5AF2)
+                        "remix" -> Color(0xFF5AC8FA)
+                        else -> BitOSColors.primary
                     }
-                    if (!action.enabled) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = BitOSColors.surfaceOverlay,
-                        ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (action.enabled) 1f else 0.55f)
+                            .then(
+                                if (action.enabled) {
+                                    Modifier.clickable(onClickLabel = action.title) {
+                                        when (action.id) {
+                                            "import" -> importPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                            )
+                                            // MEM-003c/MEM-005b: source-first entries.
+                                            "sound" -> showSoundPicker = true
+                                            "remix" -> showRemixPicker = true
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .semantics { contentDescription = "${action.title}, ${action.subtitle}" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HexIconTile(
+                            icon = actionIcon,
+                            tint = actionTint,
+                            size = 38,
+                        )
+                        Spacer(Modifier.width(BitOSSpacing.md))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "Soon",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.W700,
+                                action.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.W600,
+                                color = BitOSColors.textPrimary,
+                            )
+                            Text(
+                                action.description,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = BitOSColors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
+                        if (!action.enabled) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BitOSColors.surfaceOverlay,
+                            ) {
+                                Text(
+                                    "Soon",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.W700,
+                                    color = BitOSColors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        } else {
+                            Icon(
+                                AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = BitOSColors.textTertiary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    if (index < actions.lastIndex) {
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = BitOSColors.divider.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(start = 64.dp, end = 14.dp),
+                        )
                     }
                 }
             }
         }
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = BitOSColors.surfaceElevated,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(BitOSSpacing.base), verticalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                Text("Project library", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W600)
-                Text(
-                    "Drafts live on-device by default. The library lists projects, storage usage and recovery state once the editor phase lands.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BitOSColors.textSecondary,
-                )
-            }
+
+        // Subtle privacy footnote (replaces stale "Project library" roadmap card)
+        Text(
+            text = "Drafts stay private on this device",
+            style = MaterialTheme.typography.labelSmall,
+            color = BitOSColors.textTertiary,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 4.dp, bottom = 12.dp),
+        )
+        }
         }
     }
 

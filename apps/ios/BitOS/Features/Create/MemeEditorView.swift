@@ -3818,8 +3818,8 @@ struct MemeEditorView: View {
     /// exceeds the type-checker's budget.
     private var lifecycleLayer: some View {
         layoutLayer
-        .background(BitOSTheme.background)
-        .preferredColorScheme(nil)
+        .background(MemeStudioSurface.chromeBackground)
+        .preferredColorScheme(.dark)
         // MSU-063: the operator keyboard handler at the editor root.
         .focusable()
         .onKeyPress { handleEditorKey($0) }
@@ -4830,18 +4830,18 @@ struct MemeEditorView: View {
                 penControlsRow
                     .padding(.horizontal, BitOSTheme.Spacing.md)
                     .padding(.vertical, 6)
-                    .background(BitOSTheme.surface)
+                    .background(MemeStudioSurface.chromeBackground)
             }
             if !store.isVideoMode && (!store.assets.isEmpty || store.isGifMode) {
                 tray
                     .padding(.vertical, 6)
-                    .background(BitOSTheme.surface)
+                    .background(MemeStudioSurface.chromeBackground)
             }
             if store.isVideoMode && !store.clips.isEmpty {
                 timelineSection
                     .padding(.horizontal, BitOSTheme.Spacing.md)
                     .padding(.vertical, 6)
-                    .background(BitOSTheme.surface)
+                    .background(MemeStudioSurface.chromeBackground)
             }
             MemeStudioDock(
                 isTimelineMode: store.isVideoMode || store.isGifMode,
@@ -4851,8 +4851,20 @@ struct MemeEditorView: View {
                 onSelectCategory: handleCompactCategoryTap,
                 onOpenMore: { showMore = true }
             )
-            statusLine
-                .background(BitOSTheme.surface)
+            if hasVisibleStatusLine {
+                statusLine
+                    .background(MemeStudioSurface.chromeBackground)
+            }
+        }
+    }
+
+    private var hasVisibleStatusLine: Bool {
+        switch store.exportState {
+        case .saving, .saved, .savedAdjusted, .failed:
+            return true
+        case .idle:
+            if store.isEmpty { return false }
+            return store.isBlankVideo && !store.blankVideoHasContent
         }
     }
 
@@ -4867,51 +4879,70 @@ struct MemeEditorView: View {
                         penControlsRow
                             .padding(.horizontal, BitOSTheme.Spacing.md)
                             .padding(.vertical, 6)
-                            .background(BitOSTheme.surface)
+                            .background(MemeStudioSurface.chromeBackground)
                     }
-                    statusLine
-                        .background(MemeStudioSurface.canvasBackdrop)
+                    if hasVisibleStatusLine {
+                        statusLine
+                            .background(MemeStudioSurface.canvasBackdrop)
+                    }
                 }
                 .frame(width: stageWidth)
 
                 Rectangle()
-                    .fill(BitOSTheme.divider)
+                    .fill(MemeStudioSurface.border)
                     .frame(width: 0.5)
 
                 VStack(spacing: 0) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(MemeStudioCategory.visibleCategories(isTimelineMode: store.isVideoMode || store.isGifMode)) { cat in
-                                AppChip(
-                                    title: cat.label,
-                                    active: selectedCategory == cat,
-                                    enabled: isStudioCategoryEnabled(cat),
-                                    leadingSymbol: cat.symbol,
-                                    onClick: { selectedCategory = cat }
-                                )
+                                let isActive = selectedCategory == cat
+                                let enabled = isStudioCategoryEnabled(cat)
+                                Button {
+                                    selectedCategory = cat
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: cat.symbol)
+                                            .font(.system(size: 11, weight: .bold))
+                                        Text(cat.label)
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    .foregroundStyle(isActive ? Color(red: 0.04, green: 0.04, blue: 0.06) : MemeStudioSurface.textPrimary)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 32)
+                                    .background(
+                                        Capsule().fill(isActive ? BitOSTheme.accent : MemeStudioSurface.elevated)
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(isActive ? Color.clear : MemeStudioSurface.pillBorder, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!enabled)
+                                .opacity(enabled ? 1 : 0.4)
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                     }
-                    .background(BitOSTheme.surface)
+                    .background(MemeStudioSurface.chromeBackground)
                     .overlay(alignment: .bottom) {
-                        Rectangle().fill(BitOSTheme.divider).frame(height: 0.5)
+                        Rectangle().fill(MemeStudioSurface.border).frame(height: 0.5)
                     }
 
                     studioInspectorPanel
 
                     if store.isVideoMode && !store.clips.isEmpty {
-                        Divider().overlay(BitOSTheme.divider)
+                        Divider().overlay(MemeStudioSurface.border)
                         timelineSection
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(BitOSTheme.surface)
+                            .background(MemeStudioSurface.chromeBackground)
                     } else if store.isGifMode {
-                        Divider().overlay(BitOSTheme.divider)
+                        Divider().overlay(MemeStudioSurface.border)
                         tray
                             .padding(.vertical, 6)
-                            .background(BitOSTheme.surface)
+                            .background(MemeStudioSurface.chromeBackground)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4940,15 +4971,17 @@ struct MemeEditorView: View {
                         penControlsRow
                             .padding(.horizontal, BitOSTheme.Spacing.md)
                             .padding(.vertical, 6)
-                            .background(BitOSTheme.surface)
+                            .background(MemeStudioSurface.chromeBackground)
                     }
-                    statusLine
-                        .background(MemeStudioSurface.canvasBackdrop)
+                    if hasVisibleStatusLine {
+                        statusLine
+                            .background(MemeStudioSurface.canvasBackdrop)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Rectangle()
-                    .fill(BitOSTheme.divider)
+                    .fill(MemeStudioSurface.border)
                     .frame(width: 0.5)
 
                 studioInspectorPanel
@@ -4958,7 +4991,7 @@ struct MemeEditorView: View {
 
             if (store.isVideoMode && !store.clips.isEmpty) || store.isGifMode {
                 Rectangle()
-                    .fill(BitOSTheme.divider)
+                    .fill(MemeStudioSurface.border)
                     .frame(height: 0.5)
                 Group {
                     if store.isVideoMode {
@@ -4971,7 +5004,7 @@ struct MemeEditorView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .background(BitOSTheme.surface)
+                .background(MemeStudioSurface.chromeBackground)
             }
         }
     }

@@ -133,8 +133,8 @@ internal fun MemeSelectionContextBar(
             modifier = Modifier
                 .alpha(if (dimmed) 0.3f else 1f)
                 .clip(RoundedCornerShape(99.dp))
-                .background(Color(0xFF17171E).copy(alpha = 0.94f))
-                .border(1.dp, BitOSColors.border.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+                .background(StudioSurfaceElevated.copy(alpha = 0.96f))
+                .border(1.dp, StudioBorder, RoundedCornerShape(99.dp))
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -191,7 +191,7 @@ private fun ContextBarButton(
     icon: ImageVector,
     label: String?,
     contentDesc: String,
-    tint: Color = Color.White,
+    tint: Color = StudioTextPrimary,
     onClick: () -> Unit,
 ) {
     Row(

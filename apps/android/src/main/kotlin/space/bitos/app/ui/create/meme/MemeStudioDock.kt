@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -37,10 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import space.bitos.app.ui.designsystem.AppChip
 import space.bitos.app.ui.theme.AppIcons
 import space.bitos.app.ui.theme.BitOSColors
-import space.bitos.app.ui.theme.BitOSSpacing
 import space.bitos.core.studio.MemeMode
 
 /**
@@ -69,7 +68,7 @@ internal enum class MemeStudioCategory(
 }
 
 /**
- * Compact bottom 6-category tool dock + More overflow button.
+ * Compact bottom 6-category tool dock + More overflow button (dark studio chrome).
  */
 @Composable
 internal fun MemeStudioDock(
@@ -86,9 +85,9 @@ internal fun MemeStudioDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(BitOSColors.surface),
+            .background(StudioChromeSurface),
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+        HorizontalDivider(thickness = 0.5.dp, color = StudioBorder)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -135,7 +134,7 @@ internal fun MemeStudioToolRail(
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .background(BitOSColors.surface),
+            .background(StudioChromeSurface),
     ) {
         Column(
             modifier = Modifier
@@ -160,7 +159,7 @@ internal fun MemeStudioToolRail(
             Spacer(Modifier.weight(1f, fill = true))
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = BitOSColors.divider,
+                color = StudioBorder,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             DockCategoryTile(
@@ -176,14 +175,14 @@ internal fun MemeStudioToolRail(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(0.5.dp)
-                .background(BitOSColors.divider),
+                .background(StudioBorder),
         )
     }
 }
 
 /**
  * Side Tool Panel / Live Inspector for `MEDIUM` (42% right pane) and `EXPANDED` (320 dp right pane).
- * Surfaces the active category's direct controls without blocking the live dark stage canvas.
+ * Always uses dark studio tokens so it matches the dark canvas end-to-end.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,13 +220,13 @@ internal fun MemeStudioSideInspector(
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .background(BitOSColors.background),
+            .background(StudioChromeSurface),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(0.5.dp)
-                .background(BitOSColors.divider),
+                .background(StudioBorder),
         )
         Column(
             modifier = Modifier
@@ -243,7 +242,7 @@ internal fun MemeStudioSideInspector(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     categories.forEach { cat ->
-                        AppChip(
+                        StudioDarkChip(
                             text = cat.label,
                             leadingIcon = cat.icon,
                             active = activeCategory == cat,
@@ -251,7 +250,7 @@ internal fun MemeStudioSideInspector(
                         )
                     }
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+                HorizontalDivider(thickness = 0.5.dp, color = StudioBorder)
             }
 
             Row(
@@ -268,7 +267,7 @@ internal fun MemeStudioSideInspector(
                     text = activeCategory.label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.W700,
-                    color = BitOSColors.textPrimary,
+                    color = StudioTextPrimary,
                 )
             }
 
@@ -424,25 +423,69 @@ internal fun MemeStudioSideInspector(
             }
 
             Spacer(Modifier.height(4.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = BitOSColors.divider)
+            HorizontalDivider(thickness = 0.5.dp, color = StudioBorder)
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AppChip(
+                StudioDarkChip(
                     text = "Save copy",
                     leadingIcon = AppIcons.Download,
                     enabled = hasMedia,
                     onClick = onOpenExportCopy,
                 )
-                AppChip(
+                StudioDarkChip(
                     text = "More tools",
                     leadingIcon = AppIcons.More,
                     onClick = onOpenMore,
                 )
             }
         }
+    }
+}
+
+/** Dark studio pill chip used inside Meme Studio so pills stay dark even in Light Mode. */
+@Composable
+internal fun StudioDarkChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val bg = if (active) BitOSColors.primary else StudioSurfaceElevated
+    val border = if (active) Color.Transparent else Color(0xFF2E2E3A)
+    val content = if (active) Color.White else StudioTextPrimary
+
+    Row(
+        modifier = modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .then(if (border != Color.Transparent) Modifier.border(1.dp, border, CircleShape) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.W700 else FontWeight.W500,
+            color = content,
+            maxLines = 1,
+        )
     }
 }
 
@@ -455,8 +498,8 @@ private fun DockCategoryTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tint = if (active) BitOSColors.primary else BitOSColors.textSecondary
-    val bg = if (active) BitOSColors.primary.copy(alpha = 0.14f) else Color.Transparent
+    val tint = if (active) BitOSColors.primary else StudioTextSecondary
+    val bg = if (active) BitOSColors.primary.copy(alpha = 0.16f) else Color.Transparent
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -466,7 +509,7 @@ private fun DockCategoryTile(
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(if (enabled) 1f else 0.35f)
             .padding(horizontal = 6.dp, vertical = 5.dp)
             .semantics { contentDescription = label },
     ) {
@@ -497,8 +540,8 @@ private fun InspectorActionCard(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    val bg = if (accent) BitOSColors.primary.copy(alpha = 0.14f) else BitOSColors.surface.copy(alpha = 0.7f)
-    val border = if (accent) BitOSColors.primary.copy(alpha = 0.5f) else BitOSColors.border.copy(alpha = 0.45f)
+    val bg = if (accent) BitOSColors.primary.copy(alpha = 0.16f) else StudioSurfaceElevated
+    val border = if (accent) BitOSColors.primary.copy(alpha = 0.5f) else StudioBorder
 
     Row(
         modifier = Modifier
@@ -515,7 +558,7 @@ private fun InspectorActionCard(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (accent) BitOSColors.primary else BitOSColors.textPrimary,
+            tint = if (accent) BitOSColors.primary else StudioTextPrimary,
             modifier = Modifier.size(20.dp),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -523,14 +566,14 @@ private fun InspectorActionCard(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.W600,
-                color = if (accent) BitOSColors.primary else BitOSColors.textPrimary,
+                color = if (accent) BitOSColors.primary else StudioTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = BitOSColors.textSecondary,
+                color = StudioTextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -538,7 +581,7 @@ private fun InspectorActionCard(
         Icon(
             imageVector = AppIcons.ChevronRight,
             contentDescription = null,
-            tint = BitOSColors.textTertiary,
+            tint = StudioDisabledText,
             modifier = Modifier.size(16.dp),
         )
     }
