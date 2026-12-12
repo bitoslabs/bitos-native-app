@@ -1425,25 +1425,29 @@ private struct HelpSection: View {
     var body: some View {
         let facts = bridge.appFacts()
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(facts.contributeNote)
-                        .font(.system(size: 13))
-                        .foregroundStyle(BitOSTheme.textSecondary)
-                    Button {
-                        showDonate = true
-                    } label: {
-                        Label("Donate sats", systemImage: AppIcons.zap)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(BitOSTheme.accent)
+            // Developer support is hidden in App Store builds; external payment
+            // calls to action conflict with Guideline 3.1.1.
+            if !StoreBuild.isStoreBuild {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(facts.contributeNote)
+                            .font(.system(size: 13))
+                            .foregroundStyle(BitOSTheme.textSecondary)
+                        Button {
+                            showDonate = true
+                        } label: {
+                            Label("Donate sats", systemImage: AppIcons.zap)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(BitOSTheme.accent)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Support the project")
+                } footer: {
+                    Text("Donations go straight to the project\u{2019}s Lightning address \u{2014} no custodian.")
                 }
-                .padding(.vertical, 4)
-            } header: {
-                Text("Support the project")
-            } footer: {
-                Text("Donations go straight to the project\u{2019}s Lightning address \u{2014} no custodian.")
             }
             Section("FAQ") {
                 ForEach(faq, id: \.0) { question, answer in

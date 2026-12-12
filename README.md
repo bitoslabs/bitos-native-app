@@ -2,7 +2,7 @@
 
 Native iOS and Android clients for a Nostr-first short-video and creator platform, with a shared Kotlin Multiplatform business core and a shared C++ media core.
 
-## Current status (v0.1.0, 2026-08-30)
+## Current status (v0.1.3, 2026-12-12)
 
 Both apps share one feature spec ([docs/native/app-unified-feature-spec.md](docs/native/app-unified-feature-spec.md)) and one task ledger ([docs/native/native-ui-build-tracker.md](docs/native/native-ui-build-tracker.md)) — the ledger is the live status; this is the snapshot.
 
@@ -45,5 +45,21 @@ The web client this platform keeps parity with lives in the sibling repo
 [docs/native/web-parity-audit.md](docs/native/web-parity-audit.md)).
 
 Run `make doctor` to see installed prerequisites and `make check` for every locally available validation. Common targets: `make android-apk`, `make android-test`, `make build-ios`, `make native-test`, `make service-test`.
+
+## Store releases
+
+The native apps are prepared for Google Play and the App Store:
+
+```sh
+make sync-version          # after editing VERSION
+make store-check           # version, targetSdk, privacy, icons, UGC safety, metadata
+make package-android       # signed Play AAB + APK in dist/android/
+make package-ios           # App Store archive + IPA in dist/ios/ (BITOS_IOS_TEAM_ID)
+```
+
+See [docs/store-release.md](docs/store-release.md) for signing, store listing,
+Data safety / App Privacy answers, UGC moderation notes, and troubleshooting.
+Store builds hide the developer donation entry; zaps remain peer-to-peer and use
+an external Lightning wallet.
 
 Current toolchain requirements are documented in [toolchains.md](docs/engineering/toolchains.md).

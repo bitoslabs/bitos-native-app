@@ -82,6 +82,20 @@ merge -> immutable artifacts -> staging migrations/deploy
 
 Release candidates pin BusinessCore, MediaCore, schemas, service images and infrastructure revision. Servers support the current mobile release and at least one prior supported contract version.
 
+### 7.1 Store releases
+
+1. Update the root `VERSION`, then `make sync-version`.
+2. Run `make check` and `make store-check`.
+3. Build and upload the Play AAB with `make package-android`.
+4. Build and upload the App Store IPA with
+   `BITOS_IOS_TEAM_ID=… make package-ios`.
+5. Tag the release `v<version>`; the release workflow validates the tag against
+   `VERSION`.
+
+Store builds hide the developer donation entry. Zaps stay peer-to-peer through
+an external Lightning wallet; do not add in-app purchases without StoreKit/Play
+Billing. Full checklist: [`docs/store-release.md`](../store-release.md).
+
 ## 8. Incident and hotfix flow
 
 1. Protect users/data first with the narrowest kill switch.

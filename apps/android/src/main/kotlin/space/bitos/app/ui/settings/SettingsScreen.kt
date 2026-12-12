@@ -1613,26 +1613,30 @@ private fun HelpDetail(profileLookup: space.bitos.app.data.feed.ProfileLookupSto
     var expanded by remember { mutableStateOf<String?>(null) }
     var showDonate by remember { mutableStateOf(false) }
 
-    DetailCard("Support the project") {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                space.bitos.core.settings.AppFacts.CONTRIBUTE_NOTE,
-                fontSize = 13.sp, color = BitOSColors.textSecondary,
-            )
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { showDonate = true }) {
-                Icon(
-                    AppIcons.Zap,
-                    contentDescription = null,
-                    tint = BitOSColors.primary,
-                    modifier = Modifier.size(16.dp),
+    // Store builds hide the developer donation flow: external payment calls
+    // to action conflict with Play/App Store billing policies.
+    if (!space.bitos.app.BuildConfig.STORE_BUILD) {
+        DetailCard("Support the project") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    space.bitos.core.settings.AppFacts.CONTRIBUTE_NOTE,
+                    fontSize = 13.sp, color = BitOSColors.textSecondary,
                 )
-                Spacer(Modifier.width(6.dp))
-                Text("Donate sats", color = BitOSColors.primary, fontWeight = FontWeight.W600)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { showDonate = true }) {
+                    Icon(
+                        AppIcons.Zap,
+                        contentDescription = null,
+                        tint = BitOSColors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Donate sats", color = BitOSColors.primary, fontWeight = FontWeight.W600)
+                }
             }
         }
+        Footnote("Donations go straight to the project's Lightning address — no custodian.")
     }
-    Footnote("Donations go straight to the project's Lightning address — no custodian.")
 
 
     DetailCard("FAQ") {
@@ -1705,7 +1709,7 @@ private fun HelpDetail(profileLookup: space.bitos.app.data.feed.ProfileLookupSto
         }
     }
 
-    if (showDonate) {
+    if (showDonate && !space.bitos.app.BuildConfig.STORE_BUILD) {
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showDonate = false }) {
             space.bitos.app.ui.components.SupportDonateSheet(
                 supportNpub = space.bitos.core.settings.AppFacts.SUPPORT_NPUB,

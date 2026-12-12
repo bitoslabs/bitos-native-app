@@ -1,4 +1,4 @@
-name: Android APK Release
+name: Native Release (AAB + APK)
 
 on:
   push:
@@ -36,6 +36,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Validate release tag and app version
@@ -47,8 +51,13 @@ jobs:
             exit 1
           fi
           release_version="${RELEASE_TAG#v}"
+          version_file=$(tr -d '[:space:]' < VERSION)
           android_version=$(sed -nE 's/^BITOS_APP_VERSION_NAME=(.+)/\1/p' gradle.properties)
           android_code=$(sed -nE 's/^BITOS_APP_VERSION_CODE=([0-9]+)/\1/p' gradle.properties)
+          if [ "$version_file" != "$release_version" ]; then
+            echo "Release tag $release_version does not match VERSION $version_file." >&2
+            exit 1
+          fi
           if [ "$android_version" != "$release_version" ]; then
             echo "Release tag version $release_version does not match Android versionName $android_version." >&2
             exit 1
@@ -57,6 +66,8 @@ jobs:
             echo "Android versionCode must be a positive integer." >&2
             exit 1
           fi
+          node scripts/sync-version.mjs --check
+          node scripts/release/store-preflight.mjs
           echo "version=$release_version" >> "$GITHUB_OUTPUT"
 
       - name: Materialize signing key
@@ -97,52 +108,73 @@ jobs:
 
           echo "ORG_GRADLE_PROJECT_BITOS_RELEASE_KEY_ALIAS=$resolved_alias" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build signed Play AAB and direct APK
         env:
           ORG_GRADLE_PROJECT_BITOS_RELEASE_STORE_FILE: ${{ runner.temp }}/bitos-release.keystore
           ORG_GRADLE_PROJECT_BITOS_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_BITOS_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :apps:android:assembleRelease
-
-      - name: Create checksum
-        id: apk
         run: |
           set -euo pipefail
-          apk_path=apps/android/build/outputs/apk/release/android-release.apk
-          test -f "$apk_path"
-          sha256sum "$apk_path" > "$apk_path.sha256"
-          echo "path=$apk_path" >> "$GITHUB_OUTPUT"
-          echo "checksum=$apk_path.sha256" >> "$GITHUB_OUTPUT"
+          # Play artifact: donation entry hidden, release signing required.
+          ./gradlew :apps:android:bundleRelease \
+            -PBITOS_STORE_BUILD=true \
+            -PBITOS_REQUIRE_SIGNING=true
+          # GitHub/direct artifact: donation entry kept.
+          ./gradlew :apps:android:assembleRelease \
+            -PBITOS_STORE_BUILD=false \
+            -PBITOS_REQUIRE_SIGNING=true
 
-      - name: Upload signed APK artifact
+      - name: Stage artifacts and checksums
+        id: artifacts
+        run: |
+          set -euo pipefail
+          aab_path=apps/android/build/outputs/bundle/release/android-release.aab
+          apk_path=apps/android/build/outputs/apk/release/android-release.apk
+          test -f "$aab_path"
+          test -f "$apk_path"
+          sha256sum "$aab_path" > "$aab_path.sha256"
+          sha256sum "$apk_path" > "$apk_path.sha256"
+          echo "aab=$aab_path" >> "$GITHUB_OUTPUT"
+          echo "apk=$apk_path" >> "$GITHUB_OUTPUT"
+          echo "aab_checksum=$aab_path.sha256" >> "$GITHUB_OUTPUT"
+          echo "apk_checksum=$apk_path.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: BitOS-Android-${{ steps.release.outputs.version }}
           path: |
-            ${{ steps.apk.outputs.path }}
-            ${{ steps.apk.outputs.checksum }}
+            ${{ steps.artifacts.outputs.aab }}
+            ${{ steps.artifacts.outputs.apk }}
+            ${{ steps.artifacts.outputs.aab_checksum }}
+            ${{ steps.artifacts.outputs.apk_checksum }}
           if-no-files-found: error
           retention-days: 90
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          APK_PATH: ${{ steps.apk.outputs.path }}
-          CHECKSUM_PATH: ${{ steps.apk.outputs.checksum }}
+          AAB_PATH: ${{ steps.artifacts.outputs.aab }}
+          APK_PATH: ${{ steps.artifacts.outputs.apk }}
+          AAB_CHECKSUM_PATH: ${{ steps.artifacts.outputs.aab_checksum }}
+          APK_CHECKSUM_PATH: ${{ steps.artifacts.outputs.apk_checksum }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
+          aab_name="BitOS-${RELEASE_VERSION}-playstore.aab"
           apk_name="BitOS-${RELEASE_VERSION}.apk"
-          checksum_name="${apk_name}.sha256"
+          aab_checksum_name="${aab_name}.sha256"
+          apk_checksum_name="${apk_name}.sha256"
+          args=(
+            "$AAB_PATH#$aab_name"
+            "$APK_PATH#$apk_name"
+            "$AAB_CHECKSUM_PATH#$aab_checksum_name"
+            "$APK_CHECKSUM_PATH#$apk_checksum_name"
+          )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" \
-              "$APK_PATH#$apk_name" \
-              "$CHECKSUM_PATH#$checksum_name" \
-              --clobber
+            gh release upload "$RELEASE_TAG" "${args[@]}" --clobber
           else
-            gh release create "$RELEASE_TAG" \
-              "$APK_PATH#$apk_name" \
-              "$CHECKSUM_PATH#$checksum_name" \
+            gh release create "$RELEASE_TAG" "${args[@]}" \
               --target "$GITHUB_SHA" \
               --title "BitOS $RELEASE_TAG" \
               --generate-notes

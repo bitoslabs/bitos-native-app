@@ -24,6 +24,14 @@ require(releaseSigningValues.none { it != null } || releaseSigningValues.all { i
     "Configure all BITOS_RELEASE_* signing properties or none of them."
 }
 
+// Store builds pass -PBITOS_REQUIRE_SIGNING=true so an unsigned AAB can never
+// be uploaded to Play by accident. Direct/GitHub APK builds may stay unsigned.
+val requireReleaseSigning = providers.gradleProperty("BITOS_REQUIRE_SIGNING").orNull == "true"
+require(!requireReleaseSigning || releaseSigningValues.all { it != null }) {
+    "A release keystore is required for store builds. Configure BITOS_RELEASE_* " +
+        "or use the direct-distribution packaging command."
+}
+
 android {
     namespace = "space.bitos.app"
     compileSdk = 37
@@ -31,12 +39,22 @@ android {
     defaultConfig {
         applicationId = "space.bitos.app"
         minSdk = 29
-        targetSdk = 35
+        // Google Play requires targetSdk 36 for new apps and updates from
+        // August 2026. Keep this at the current Play requirement.
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+
+        // Store builds hide the developer donation flow: external payment
+        // calls to action conflict with Play/App Store billing policies.
+        buildConfigField(
+            "boolean",
+            "STORE_BUILD",
+            (providers.gradleProperty("BITOS_STORE_BUILD").orNull ?: "false"),
+        )
 
         // Identity kill-switches (plan §feature flags): off by default;
         // internal builds flip these to exercise NIP-46/NIP-55 end to end.

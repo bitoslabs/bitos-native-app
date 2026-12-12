@@ -120,18 +120,24 @@ apps/android/build/outputs/apk/debug/android-debug.apk
 
 ### Android GitHub releases
 
-Android's current app version is `0.1.0` (`versionName`) with install/build
-number `1` (`versionCode`), both in
-[`gradle.properties`](../../gradle.properties). The
-iOS project currently mirrors these as marketing version `0.1.0` and build
-number `1`.
+The root [`VERSION`](../../VERSION) file is the single source of truth. Run
+`make sync-version` after editing it; this updates Android `versionName`, the
+shared `versionCode`/`CFBundleVersion` build number, the Xcode project, and
+`package.json`. `make check-version` fails on drift.
 
-Pushing a version tag in the form `v<version>` (for example, `v0.1.0`) runs
-the **Android APK Release** workflow. It refuses a tag whose version differs
-from Android's `versionName`, builds a minified signed release APK, publishes
-the APK and SHA-256 file as workflow artifacts, and attaches both to the
-GitHub Release. Increment `versionCode` for every installable Android release;
-keep `versionName` and the release tag aligned.
+Android `versionCode` and iOS `CFBundleVersion` share
+`100000 + MAJOR*10000 + MINOR*100 + PATCH` (for example `0.1.3` → `100103`).
+Never decrease `VERSION`.
+
+Pushing a version tag in the form `v<version>` (for example, `v0.1.3`) runs the
+**Native Release (AAB + APK)** workflow. It refuses a tag whose version differs
+from `VERSION`/`versionName`, builds a minified signed Play AAB and a signed
+direct APK, publishes both plus SHA-256 files as workflow artifacts, and
+attaches them to the GitHub Release.
+
+For store uploads, `make package-android` writes the Play AAB and APK into
+`dist/android/`; `make package-ios` writes the App Store archive/IPA into
+`dist/ios/`. See [`docs/store-release.md`](../store-release.md).
 
 Before the first release, configure these repository Actions secrets. They are
 read only by the release job and are never committed:

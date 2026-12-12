@@ -20,6 +20,7 @@ Start with [Native Platform Blueprint](./native/README.md).
 - [Clean code and SRP rules](./engineering/clean-code.md)
 - [Native performance and maintainability guide](./engineering/native-performance.md)
 - [Development and release workflow](./engineering/development-workflow.md)
+- [Store release runbook](./store-release.md)
 - [Testing strategy and quality gates](./engineering/testing.md)
 - [Architecture decision records](./adr/README.md)
 

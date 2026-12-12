@@ -20,6 +20,13 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleDisplayName</key>
     <string>BitOS</string>
+    <!-- Store builds pass BITOS_STORE_BUILD=YES to hide the developer donate card. -->
+    <key>BitOSStoreBuild</key>
+    <string>$(BITOS_STORE_BUILD)</string>
+    <!-- Standard TLS plus Nostr signatures/NIP-44 only; review the App Store
+         Connect export-compliance questionnaire before submitting. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key>

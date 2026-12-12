@@ -46,9 +46,20 @@ struct MemePostFlowView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            MemePostDetailsView(draft: $store.postDraft, store: store, onEditCover: { dismissFlow() }) {
-                path.append(.preflight)
-            }
+            MemePostDetailsView(
+                draft: $store.postDraft,
+                store: store,
+                identity: identity,
+                onBack: { dismissFlow() },
+                onEditCover: { dismissFlow() },
+                onPost: {
+                    beginPublish()
+                    path.append(.publishing)
+                },
+                onSaveToDevice: {
+                    store.exportActiveAssetToPhotos()
+                }
+            )
             .navigationDestination(for: FlowStep.self) { step in
                 switch step {
                 case .preflight:
@@ -241,217 +252,238 @@ enum MemeLicense: String, CaseIterable {
     }
 }
 
-// MARK: - Post details (prototype `#/create-details`)
+// MARK: - Review & Post (pro creator review, export & preflight surface)
 
 private struct MemePostDetailsView: View {
     @Binding var draft: MemePostDraft
     let store: MemeEditorStore
+    let identity: IdentityStore
+    let onBack: () -> Void
     /// Cover "Edit" — drop the flow and land back on the editor stage,
     /// where the video scrub row's "Set cover" lives.
     let onEditCover: () -> Void
-    let onReview: () -> Void
-    @State private var tagInput = ""
+    let onPost: () -> Void
+    let onSaveToDevice: () -> Void
+
+    @Environment(\.bitosLayoutMetrics) private var layoutMetrics
     /// Last remixable license the chips held, so the Allow-remix switch can
     /// restore it after "Nostr only" (the switch and the chips are two views
     /// of the same `license` tag).
     @State private var lastRemixableLicense: MemeLicense = .cc0
 
-    private static let maxTags = 8
+    private var hasMedia: Bool {
+        store.activeAsset != nil || store.isBlankDesign ||
+            (store.gifFramesCount > 0 || (store.isBlankGif && store.blankGifHasContent)) ||
+            (store.videoClipData != nil && store.blankVideoHasContent)
+    }
+
+    private var restoreIncomplete: Bool {
+        store.isVideoMode && store.timelineRestoreDroppedClips > 0
+    }
+
+    private var overSizeLabel: String? {
+        guard store.isVideoMode, store.exportPresetManual,
+              let est = store.exportEstimate(), !est.fits else { return nil }
+        return est.label
+    }
+
+    private var isPublishing: Bool {
+        store.publishState == .uploading || store.publishState == .publishing
+    }
+
+    private var canPost: Bool {
+        identity.account != nil && hasMedia && !restoreIncomplete && overSizeLabel == nil && !isPublishing
+    }
+
+    private var liveProgressLabel: String? {
+        guard isPublishing else { return nil }
+        switch store.publishStep {
+        case .render, .none: return "Exporting…"
+        case .hash, .upload: return "Uploading…"
+        case .verify: return "Verifying…"
+        case .build, .sign, .relay, .confirm: return "Publishing…"
+        }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: BitOSTheme.Spacing.md) {
-                previewRow
-                tagsCard
-                settingsCard
-                licenseSection
-                waveFourNote
-                Button {
-                    onReview()
-                } label: {
-                    Text("Review preflight")
-                        .font(.subheadline.weight(.semibold))
+        VStack(spacing: 0) {
+            MemeReviewTopBar(
+                title: "Review & Post",
+                canGoBack: !isPublishing,
+                onBack: onBack
+            )
+
+            ScrollView {
+                if layoutMetrics.isDualPane {
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            heroAndPreflightColumn
+                        }
                         .frame(maxWidth: .infinity)
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            tagsAndOptionsColumn
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: 1040)
+                    .frame(maxWidth: .infinity)
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heroAndPreflightColumn
+                        tagsAndOptionsColumn
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .adaptiveReadableWidth()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(BitOSTheme.accent)
             }
-            .padding(.horizontal, BitOSTheme.Spacing.lg)
-            .padding(.vertical, BitOSTheme.Spacing.md)
+            .scrollDismissesKeyboard(.interactively)
+
+            MemeReviewBottomBar(
+                canPost: canPost,
+                canSave: hasMedia,
+                isPublishing: isPublishing,
+                progressLabel: liveProgressLabel,
+                exportState: store.exportState,
+                onPost: onPost,
+                onSaveToDevice: onSaveToDevice
+            )
         }
-        .navigationTitle("Post details")
-        .navigationBarTitleDisplayMode(.inline)
         .background(BitOSTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: draft.license) { _, new in
             if new != .nostrOnly { lastRemixableLicense = new }
         }
     }
 
-    // ── Preview + caption ─────────────────────────────────────────────
+    @ViewBuilder
+    private var heroAndPreflightColumn: some View {
+        MemeReviewHeroCard(
+            store: store,
+            caption: $draft.caption,
+            onEditCover: onEditCover
+        )
 
-    private var previewRow: some View {
-        HStack(alignment: .top, spacing: BitOSTheme.Spacing.md) {
-            MemePostPreviewThumb(store: store)
-                .frame(width: 80, height: 112)
-            VStack(alignment: .trailing, spacing: 4) {
-                // Flat input (user-directed): no border, no card padding —
-                // the field's own hit spacing only.
-                BitosField("Write a caption… #tag @mention", text: $draft.caption, axis: .vertical)
-                    .lineLimit(4, reservesSpace: true)
-                    .padding(.vertical, 2)
-                    .onChange(of: draft.caption) { _, value in
-                        if value.count > 300 { draft.caption = String(value.prefix(300)) }
-                    }
-                Text("\(draft.caption.count) / 300")
-                    .font(.caption2)
-                    .foregroundStyle(
-                        draft.caption.count > 300 ? BitOSTheme.warning : BitOSTheme.textSecondary
-                    )
-            }
-        }
+        MemePreflightReadinessBanner(
+            isSignedIn: identity.account != nil,
+            hasMedia: hasMedia,
+            restoreIncomplete: restoreIncomplete,
+            overSizeLabel: overSizeLabel,
+            relayCount: DefaultRelays.writeUrls.count,
+            onSwitch720p: { store.pickExportPreset(resolution: "P720", quality: "MEDIUM") },
+            onSwitchAuto: { store.pickAutoExportPreset() }
+        )
+
+        MemeReviewExportCard(store: store)
     }
 
-    // ── Tags (nostr t-tags) ───────────────────────────────────────────
-    private var tagsCard: some View {
-        VStack(alignment: .leading, spacing: BitOSTheme.Spacing.sm) {
-            Text("Tags · nostr t-tags")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BitOSTheme.textSecondary)
-            if draft.tags.isEmpty {
-                Text("No tags yet — type below")
-                    .font(.caption)
-                    .foregroundStyle(BitOSTheme.textSecondary.opacity(0.7))
-            } else {
-                FlowTagRow(
-                    tags: draft.tags,
-                    onRemove: { tag in draft.tags.removeAll { $0 == tag } }
+    @ViewBuilder
+    private var tagsAndOptionsColumn: some View {
+        MemeReviewTagsCard(
+            tags: $draft.tags,
+            captionHashtags: draft.captionHashtags
+        )
+
+        publishingOptionsCard
+    }
+
+    // ── Grouped Publishing Options Card ───────────────────────────────
+
+    private var publishingOptionsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("PUBLISHING OPTIONS")
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(BitOSTheme.textTertiary)
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+
+            if !draft.remixOf.isEmpty || store.soundtrackRow != nil {
+                attributionBanner
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                Rectangle()
+                    .fill(BitOSTheme.divider)
+                    .frame(height: 0.5)
+                    .padding(.leading, 14)
+            }
+
+            Toggle(isOn: $draft.allowZaps) {
+                DetailRow(
+                    icon: AppIcons.zap,
+                    tint: BitOSTheme.zap,
+                    title: "Allow zaps",
+                    subtitle: "Let viewers send Lightning zaps on this post"
                 )
             }
-            HStack(spacing: BitOSTheme.Spacing.xs) {
-                Image(systemName: "number")
-                    .font(.system(size: 13))
-                    .foregroundStyle(BitOSTheme.textSecondary)
-                BitosField("Add tag and press space", text: $tagInput)
-                    .font(.subheadline)
-                    .onSubmit(commitTag)
-                    .onChange(of: tagInput) { _, value in
-                        if value.hasSuffix(" ") { commitTag() }
-                    }
-            }
-            .padding(.top, 4)
-            .overlay(alignment: .top) { Divider() }
-            recentHashtagChips
-        }
-        .padding(BitOSTheme.Spacing.md)
-        .background(BitOSTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.sm))
-    }
+            .tint(BitOSTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
 
-    private func commitTag() {
-        let tag = tagInput
-            .trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: "#", with: "")
-            .lowercased()
-        tagInput = ""
-        addTag(tag)
-    }
+            optionDivider
 
-    private func addTag(_ tag: String) {
-        guard !tag.isEmpty, !draft.tags.contains(tag),
-              draft.tags.count < Self.maxTags else { return }
-        draft.tags.append(tag)
-    }
-
-    /// Recently used hashtags — one-tap reuse (shared `RecentHashtags`
-    /// ledger recorded on publish). Tags this post already carries drop out.
-    private var recentHashtagChips: some View {
-        let exclude = draft.tags + Array(draft.captionHashtags)
-        let recent = RecentHashtagsStore.shared.suggestions(exclude: exclude)
-        return Group {
-            if !recent.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(recent, id: \.self) { tag in
-                            Button("#\(tag)") { addTag(tag) }
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(BitOSTheme.background))
-                                .overlay(Capsule().strokeBorder(BitOSTheme.border))
-                                .foregroundStyle(BitOSTheme.accent)
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-            }
-        }
-    }
-
-    // ── Settings rows ─────────────────────────────────────────────────
-
-    private var settingsCard: some View {
-        VStack(spacing: 0) {
-            if store.isVideoMode {
-                HStack {
-                    DetailRow(
-                        icon: "photo",
-                        title: "Cover image",
-                        subtitle: store.coverThumbUrl != nil
-                            ? "custom frame captured"
-                            : "first frame (capture on the editor stage)"
-                    )
-                    Button("Edit") { onEditCover() }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(BitOSTheme.accent)
-                        .buttonStyle(.plain)
-                }
-                .padding(.vertical, BitOSTheme.Spacing.xs)
-                Divider().padding(.leading, 48)
-                // MST-036: quality/size + live MB estimate right on the
-                // post screen — fix an over-cap pick without a round trip.
-                ExportPresetPicker(store: store)
-                    .padding(.vertical, BitOSTheme.Spacing.xs)
-                Divider().padding(.leading, 48)
-            }
-            DetailRow(icon: "globe", title: "Who can watch",
-                subtitle: "Published publicly on Nostr", trailing: .value("Everyone"))
-            Divider().padding(.leading, 48)
-            Toggle(isOn: $draft.allowZaps) {
-                DetailRow(icon: "bolt.fill", tint: BitOSTheme.warning, title: "Zap settings",
-                    subtitle: "viewers can zap this post — off hides the zap action (advisory tag)")
-            }
-            .padding(.vertical, 2)
-            Divider().padding(.leading, 48)
             Toggle(isOn: allowRemixBinding) {
                 DetailRow(
                     icon: "arrow.triangle.2.circlepath",
-                    title: "Allow remix",
-                    subtitle: "others duet / remix with attribution — rides the license tag"
+                    tint: BitOSTheme.cyan,
+                    title: "Allow remixes",
+                    subtitle: "Others can remix with automatic attribution"
                 )
             }
-            .padding(.vertical, 2)
-            Divider().padding(.leading, 48)
+            .tint(BitOSTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            optionDivider
+
             Toggle(isOn: $draft.contentWarningOn) {
                 DetailRow(
-                    icon: "eye.slash",
+                    icon: AppIcons.eyeClosed,
+                    tint: BitOSTheme.warning,
                     title: "Content warning",
-                    subtitle: "gate the post behind a visible warning"
+                    subtitle: "Hide media behind a tap-to-reveal warning"
                 )
             }
-            .padding(.vertical, 2)
-            Divider().padding(.leading, 48)
-            // MST post-details PoW (NIP-13): the RANK UI reuses the shared
-            // PowCard pieces — PowDifficultySelector (slider + hash bars) +
-            // PowBadge. Mined AFTER the media upload (the imeta must be
-            // final) and BEFORE anything is signed.
-            VStack(alignment: .leading, spacing: BitOSTheme.Spacing.xs) {
+            .tint(BitOSTheme.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            optionDivider
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("License")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(BitOSTheme.textPrimary)
+                HStack(spacing: 6) {
+                    ForEach(MemeLicense.allCases, id: \.rawValue) { license in
+                        AppChip(
+                            title: license.label,
+                            active: draft.license == license,
+                            onClick: { draft.license = license }
+                        )
+                    }
+                }
+                Text(draft.license.note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(BitOSTheme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            optionDivider
+
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     DetailRow(
-                        icon: "bolt.fill",
-                        tint: BitOSTheme.warning,
+                        icon: AppIcons.shieldCheck,
+                        tint: BitOSTheme.accent,
                         title: "Proof of work",
-                        subtitle: "anti-spam difficulty (NIP-13) — mined after upload, before signing"
+                        subtitle: "Optional anti-spam stamp mined before signing"
                     )
                     if draft.powBits > 0 {
                         PowBadge(difficulty: draft.powBits)
@@ -459,26 +491,66 @@ private struct MemePostDetailsView: View {
                 }
                 PowDifficultySelector(target: $draft.powBits)
             }
-            .padding(.vertical, 6)
-            if !draft.remixOf.isEmpty {
-                Divider().padding(.leading, 48)
-                remixLineagePreview
-            }
-            Divider().padding(.leading, 48)
-            VStack(alignment: .leading, spacing: BitOSTheme.Spacing.xs) {
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            optionDivider
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Alt text (optional)")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(BitOSTheme.textSecondary)
-                BitosField("Describe the meme (defaults to the caption)", text: $draft.altText, size: .small)
-                    .font(.caption2)
+                BitosField("Describe the image or video for accessibility", text: $draft.altText, size: .small)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
-        .padding(BitOSTheme.Spacing.sm)
-        .background(BitOSTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.sm))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(BitOSTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(BitOSTheme.border.opacity(0.45), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var optionDivider: some View {
+        Rectangle()
+            .fill(BitOSTheme.divider)
+            .frame(height: 0.5)
+            .padding(.leading, 56)
+    }
+
+    private var attributionBanner: some View {
+        HStack(spacing: 8) {
+            HexIcon(
+                systemName: !draft.remixOf.isEmpty ? AppIcons.remix : AppIcons.musicNote,
+                size: 30,
+                background: BitOSTheme.accent.opacity(0.16),
+                foreground: BitOSTheme.accent
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(!draft.remixOf.isEmpty ? "Remix attribution included" : "Soundtrack attribution included")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(BitOSTheme.textPrimary)
+                Text(!draft.remixLabel.isEmpty
+                     ? "Crediting \(draft.remixLabel)"
+                     : (store.soundtrackRow?.label ?? "Original creator credited automatically"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(BitOSTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(BitOSTheme.surfaceElevated)
+        )
     }
 
     /// Allow-remix and the license chips are the same `license` tag seen two
@@ -496,94 +568,6 @@ private struct MemePostDetailsView: View {
                 }
             }
         )
-    }
-
-    /// MST-042 lineage is stamped by the machine (remix + p + meme tags via
-    /// the shared `RemixRules` seam) — never typed by hand. When a remix
-    /// source rides the draft, preview it read-only with the license note.
-    private var remixLineagePreview: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Remix · auto-attributed")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BitOSTheme.textSecondary)
-            Text("source \(shortRef(draft.remixOf))")
-                .font(.caption2.monospaced())
-                .foregroundStyle(BitOSTheme.textSecondary)
-            if !draft.remixAuthor.isEmpty {
-                Text("author \(shortRef(draft.remixAuthor))")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(BitOSTheme.textSecondary)
-            }
-            Text("remix + p tags are stamped on publish — keep a remixable license (CC0 / CC-BY) so the chain stays open")
-                .font(.caption2)
-                .foregroundStyle(BitOSTheme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 6)
-    }
-
-    /// Relay-friendly short form of an event id / npub for read-only rows.
-    private func shortRef(_ value: String) -> String {
-        value.count > 16 ? "\(value.prefix(8))…\(value.suffix(4))" : value
-    }
-
-    /// Prototype splits/PoW/schedule slot: the tags exist on the wire
-    /// (NIP-57 zap splits, NIP-13 PoW, NIP-38 schedule) but the pipeline
-    /// doesn't mine or schedule yet — say so instead of faking controls.
-    private var waveFourNote: some View {
-        HStack(alignment: .top, spacing: BitOSTheme.Spacing.xs) {
-            Image(systemName: "info.circle")
-                .font(.caption)
-                .foregroundStyle(BitOSTheme.textSecondary)
-            Text("Split payments (NIP-57 zap tags), proof-of-work and scheduled publishing ship in wave 4 — this pipeline won't fake them.")
-                .font(.caption2)
-                .foregroundStyle(BitOSTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(BitOSTheme.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BitOSTheme.surface.opacity(0.6))
-        .clipShape(RoundedRectangle(cornerRadius: BitOSTheme.Radius.sm))
-    }
-
-    // ── License ───────────────────────────────────────────────────────
-
-    private var licenseSection: some View {
-        VStack(alignment: .leading, spacing: BitOSTheme.Spacing.sm) {
-            Text("License · imeta license tag")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BitOSTheme.textSecondary)
-            HStack(spacing: BitOSTheme.Spacing.xs) {
-                ForEach(MemeLicense.allCases, id: \.rawValue) { license in
-                    Button {
-                        draft.license = license
-                    } label: {
-                        Text(license.label)
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                draft.license == license
-                                    ? BitOSTheme.accent.opacity(0.18)
-                                    : Color.clear
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(
-                                        draft.license == license ? BitOSTheme.accent : BitOSTheme.border
-                                    )
-                            )
-                            .foregroundStyle(
-                                draft.license == license ? BitOSTheme.accent : BitOSTheme.textSecondary
-                            )
-                    }
-                }
-            }
-            Text(draft.license.note)
-                .font(.caption2)
-                .foregroundStyle(BitOSTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 

@@ -24,6 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: ./scripts/validate-structure.sh
+      - run: node scripts/sync-version.mjs --check
+      - run: node scripts/release/store-preflight.mjs
       - run: npm run check:services
       - run: npm run test:services
       - run: npm run format:check
@@ -50,6 +52,8 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :shared:business-core:testAndroidHostTest :apps:android:testDebugUnitTest
+      - name: Compile release app bundle
+        run: ./gradlew :apps:android:bundleRelease
 
   ios-and-business-core:
     runs-on: macos-26
@@ -90,3 +94,14 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
           build
+      - name: Compile Release store archive
+        run: >-
+          xcodebuild
+          -project apps/ios/BitOS.xcodeproj
+          -scheme BitOS
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          -archivePath build/BitOS-ci.xcarchive
+          CODE_SIGNING_ALLOWED=NO
+          BITOS_STORE_BUILD=YES
+          archive

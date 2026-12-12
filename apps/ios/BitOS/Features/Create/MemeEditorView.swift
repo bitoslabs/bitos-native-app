@@ -4159,6 +4159,7 @@ struct MemeEditorView: View {
                     dismiss()
                 }
             )
+            .environment(\.bitosLayoutMetrics, layoutMetrics)
             .sheet(isPresented: $showPostShare) {
                 ShareSheet(items: [
                     "https://njump.me/\(store.publishEventId ?? "")"

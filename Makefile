@@ -1,4 +1,4 @@
-.PHONY: doctor check native-test build-ios ios-build ios-install install-ios ios-devices ios-boot run-ios install-ios-sim android-test build-android-apk android-apk android-install install-android service-test infra-check format-check clean-cache clean
+.PHONY: doctor check native-test build-ios ios-build ios-install install-ios ios-devices ios-boot run-ios install-ios-sim android-test build-android-apk android-apk android-install install-android service-test infra-check format-check clean-cache clean sync-version check-version store-check package-android package-android-direct package-ios package-ios-upload release-version
 
 IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/BitOS.xcodeproj
@@ -66,3 +66,28 @@ clean-cache:
 	./scripts/clean-cache.sh
 
 clean: clean-cache
+
+# Store release helpers (see docs/store-release.md)
+sync-version:
+	node scripts/sync-version.mjs
+
+check-version:
+	node scripts/sync-version.mjs --check
+
+store-check:
+	node scripts/release/store-preflight.mjs
+
+package-android:
+	./scripts/release/package-android.sh
+
+package-android-direct:
+	./scripts/release/package-android.sh --direct
+
+package-ios:
+	./scripts/release/package-ios.sh
+
+package-ios-upload:
+	./scripts/release/package-ios.sh --upload
+
+release-version:
+	@cat VERSION

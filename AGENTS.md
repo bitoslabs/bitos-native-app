@@ -35,6 +35,23 @@ These rules apply to the entire repository.
 - Every background job must be durable, idempotent, cancellable and recoverable.
 - Update the relevant architecture and flow document in the same change.
 
+## Store releases
+
+- `VERSION` is the single source of truth. Run `make sync-version` after
+  editing it; `make check-version` must pass.
+- Android `versionCode` and iOS `CFBundleVersion` share
+  `100000 + MAJOR*10000 + MINOR*100 + PATCH`. Never decrease `VERSION`.
+- Store builds hide the developer donation entry. Keep the
+  `BITOS_STORE_BUILD` / `BuildConfig.STORE_BUILD` guards; zaps stay peer-to-peer
+  via external wallets and must never become in-app purchases without store
+  billing.
+- Keep `apps/ios/BitOS/Resources/PrivacyInfo.xcprivacy`, the Info.plist usage
+  strings, and the UGC report/mute/block surfaces current.
+- Update `store/play/data-safety.md` and `store/appstore/app-privacy.md` when
+  data handling changes.
+- Read `docs/store-release.md` before changing signing, versioning, or store
+  configuration.
+
 ## Design system and UX-UI
 
 - Follow `docs/engineering/design-system.md` for all Android Compose and iOS SwiftUI surfaces.

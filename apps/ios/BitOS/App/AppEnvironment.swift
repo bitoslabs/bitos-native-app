@@ -107,3 +107,17 @@ final class AppEnvironment {
         }
     }
 }
+
+/// Store-distribution switch sourced from Info.plist. `package-ios.sh` passes
+/// `BITOS_STORE_BUILD=YES` for App Store archives; debug/direct builds keep the
+/// developer donation entry.
+enum StoreBuild {
+    static var isStoreBuild: Bool {
+        let value = Bundle.main.object(forInfoDictionaryKey: "BitOSStoreBuild")
+        if let flag = value as? Bool { return flag }
+        if let text = value as? String {
+            return ["YES", "TRUE", "1"].contains(text.uppercased())
+        }
+        return false
+    }
+}

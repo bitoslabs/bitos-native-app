@@ -5075,6 +5075,8 @@ fun MemeEditorScreen(
             },
             draft = postDraft,
             onDraftChange = { postDraft = it },
+            onSaveToDevice = ::saveToDevice,
+            exporting = exporting,
             copy = publishCopy,
             onPublish = { caption, altText, cwReason, tags, license, allowZaps, remixOf, remixAuthor, remixRelays, remixLabel, powBits ->
                 val project = state.project
@@ -8226,6 +8228,8 @@ private fun MemePostFlowScreen(
     /** Post-details draft hoisted from the editor (survives cover edits). */
     draft: PostDetailsDraft = PostDetailsDraft(),
     onDraftChange: (PostDetailsDraft) -> Unit = {},
+    onSaveToDevice: () -> Unit = {},
+    exporting: Boolean = false,
     onPublish: (
         caption: String,
         altText: String,
@@ -8282,6 +8286,39 @@ private fun MemePostFlowScreen(
     val published = phase == space.bitos.app.ui.feed.MemePublishPhase.DONE
     val busy = phase == space.bitos.app.ui.feed.MemePublishPhase.UPLOADING ||
         phase == space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING
+    val isVideoMode = state.project.mode == MemeMode.VIDEO && hasVideo
+    val isGifMode = state.project.mode == MemeMode.GIF && gifFrameCount > 0
+    val hasMedia = asset != null || isVideoMode || isGifMode || state.project.canvasRatio != null
+    val durationMs = timelineSeconds * 1000L
+    val videoOverLimit = isVideoMode && presetManual && !MemeExportPresets.publishFits(preset, durationMs)
+    val estimatedSizeLabel = if (isVideoMode && durationMs > 0L) {
+        MemeExportPresets.sizeLabel(MemeExportPresets.estimateBytes(preset, durationMs))
+    } else {
+        null
+    }
+    val metaLabel = when {
+        isVideoMode -> "MP4 · ${timelineSeconds}s"
+        isGifMode -> "GIF · ${gifFrameCount}f"
+        else -> "PNG"
+    }
+    val readySummary = when {
+        isVideoMode -> "Video · ${timelineSeconds}s · ${if (presetManual) "${preset.resolution.longEdge}p" else "Auto quality"} · Public post"
+        isGifMode -> "Animated GIF · $gifFrameCount frames · Public post"
+        else -> "Image · Public post"
+    }
+    val attributionLabel = when {
+        remixLabel.isNotBlank() -> "Remix credit · $remixLabel"
+        remixOf.isNotBlank() -> "Remix credit · ${shortRef(remixOf)}"
+        state.project.soundtrack != null -> "Sound credit · ${state.project.soundtrack?.label ?: "Original sound"}"
+        else -> null
+    }
+    val busyStageLabel = when {
+        exporting -> "Exporting…"
+        phase == space.bitos.app.ui.feed.MemePublishPhase.UPLOADING -> "Uploading & verifying…"
+        phase == space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING -> "Publishing…"
+        else -> null
+    }
+    val layoutMetrics = space.bitos.app.ui.designsystem.LocalBitOSLayoutMetrics.current
 
     fun addTag(raw: String) {
         val tag = raw.trim().replace("#", "").lowercase()
@@ -8294,545 +8331,197 @@ private fun MemePostFlowScreen(
         addTag(typed)
     }
 
+    fun triggerPublish() {
+        onPublish(
+            caption,
+            altText,
+            if (cwOn) cwReason else null,
+            tags,
+            license,
+            allowZaps,
+            remixOf,
+            remixAuthor,
+            remixRelays,
+            remixLabel,
+            powBits,
+        )
+        step = 2
+    }
+
+    val heroAndPreflight: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(BitOSSpacing.md)) {
+            MemeReviewHeroCard(
+                caption = caption,
+                onCaptionChange = { value -> update { it.copy(caption = value) } },
+                metaLabel = metaLabel,
+                showEditCover = isVideoMode,
+                onEditCover = onDismiss,
+                thumbnail = {
+                    PostPreviewThumb(
+                        asset = asset,
+                        isVideo = isVideoMode,
+                        isGif = isGifMode,
+                        timelineSeconds = timelineSeconds,
+                        coverUrl = coverUrl,
+                        coverPreview = coverPreview,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+            MemePreflightBanner(
+                hasMedia = hasMedia,
+                videoOverLimit = videoOverLimit,
+                estimatedSizeLabel = estimatedSizeLabel,
+                coverUploading = coverUploading,
+                failureMessage = publishState?.failure,
+                readySummary = readySummary,
+                onSwitchTo720p = {
+                    onPresetPick(MemeExportPresets.Resolution.P720, MemeExportPresets.Quality.MEDIUM)
+                },
+                onSwitchToAuto = onPresetAuto,
+            )
+        }
+    }
+
+    val optionCards: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(BitOSSpacing.md)) {
+            if (isVideoMode) {
+                MemeReviewExportCard(
+                    preset = preset,
+                    manual = presetManual,
+                    durationMs = durationMs,
+                    onAuto = onPresetAuto,
+                    onPick = onPresetPick,
+                )
+            }
+            MemeReviewTagsCard(
+                tags = tags,
+                tagInput = tagInput,
+                onTagInputChange = { tagInput = it },
+                onCommitTag = ::commitTag,
+                onAddTag = ::addTag,
+                onRemoveTag = { tag -> update { d -> d.copy(tags = d.tags - tag) } },
+            )
+            MemeReviewOptionsCard(
+                allowZaps = allowZaps,
+                onAllowZapsChange = { value -> update { it.copy(allowZaps = value) } },
+                cwOn = cwOn,
+                onCwChange = { value -> update { it.copy(cwOn = value) } },
+                cwReason = cwReason,
+                onCwReasonChange = { value -> update { it.copy(cwReason = value) } },
+                license = license,
+                onAllowRemixChange = { allow ->
+                    if (allow) {
+                        val restored = lastRemixableLicense
+                        update { it.copy(license = restored) }
+                    } else {
+                        if (license != "bitz/all-reserved") lastRemixableLicense = license
+                        update { it.copy(license = "bitz/all-reserved") }
+                    }
+                },
+                onLicenseChange = { code -> update { it.copy(license = code) } },
+                powBits = powBits,
+                onPowBitsChange = { bits -> update { it.copy(powBits = bits) } },
+                altText = altText,
+                onAltTextChange = { value -> update { it.copy(altText = value) } },
+                attributionLabel = attributionLabel,
+            )
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
             .background(BitOSColors.background)
             .statusBarsPadding(),
     ) {
-        // Header
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BitOSSpacing.xs, vertical = BitOSSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val machineRunning = step == 2 && busy
-            IconButton(
-                onClick = { if (step > 0) step-- else onDismiss() },
-                enabled = !machineRunning,
-            ) {
-                Icon(
-                    AppIcons.Back,
-                    contentDescription = if (step == 2) "Back to preflight" else if (step == 1) "Back to details" else "Close",
-                    tint = BitOSColors.textPrimary,
-                )
-            }
-            Text(
-                when (step) {
-                    0 -> "Review"; 1 -> "Preflight"; 2 -> "Publishing"; else -> "Recovery queue"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.W700,
-            )
-            Spacer(Modifier.weight(1f))
-        }
+        val machineRunning = step == 2 && busy
+        MemeReviewTopBar(
+            title = when (step) {
+                0 -> "Review & Post"
+                2 -> "Publishing"
+                else -> "Recovery queue"
+            },
+            backEnabled = !machineRunning,
+            backContentDescription = if (step > 0) "Back to Review & Post" else "Back to editor",
+            onBack = { if (step > 0) step = 0 else onDismiss() },
+        )
 
-        // MSU-051: the review order, stated once so the screen's shape is
-        // predictable (preview → caption → tags → safety → publish).
         if (step == 0) {
-            Text(
-                copy.reviewSteps.joinToString("  ·  ") { it.second },
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = BitOSColors.textTertiary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BitOSSpacing.lg)
-                    .padding(bottom = BitOSSpacing.xs),
-            )
-        }
-
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = BitOSSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(BitOSSpacing.base),
-        ) {
-            if (step == 0) {
-                // ── Preview + caption ────────────────────────────────────
-                val captionBorder = BitOSColors.border
-                Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.base)) {
-                    PostPreviewThumb(
-                        asset = asset,
-                        isVideo = state.project.mode == MemeMode.VIDEO && hasVideo,
-                        isGif = state.project.mode == MemeMode.GIF && gifFrameCount > 0,
-                        timelineSeconds = timelineSeconds,
-                        coverUrl = coverUrl,
-                        coverPreview = coverPreview,
-                        modifier = Modifier.size(width = 80.dp, height = 112.dp),
-                    )
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .height(112.dp),
-                    ) {
-                        space.bitos.app.ui.components.BitosPlainTextField(
-                            value = caption,
-                            onValueChange = { value -> update { it.copy(caption = value.take(300)) } },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = BitOSColors.textPrimary),
-                            singleLine = false,
-                            minLines = 3,
-                            maxLines = 4,
-                            // Flat input (user-directed): no border, no card padding.
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = 0.dp),
-                            placeholder = "Write a caption… #tag @mention",
-                        )
-                        Text(
-                            "${caption.length} / 300",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (caption.length > 300) BitOSColors.warning else BitOSColors.textSecondary,
-                            modifier = Modifier.align(Alignment.End),
-                        )
-                    }
-                }
-
-                // ── Tags (nostr t-tags) ──────────────────────────────────
-                Column(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BitOSColors.surface)
-                        .border(1.dp, BitOSColors.border, RoundedCornerShape(12.dp))
-                        .padding(BitOSSpacing.base),
-                    verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm),
-                ) {
-                    Text("Tags · nostr t-tags", style = MaterialTheme.typography.labelMedium, color = BitOSColors.textSecondary, fontWeight = FontWeight.W600)
-                    if (tags.isEmpty()) {
-                        Text("No tags yet — type below", style = MaterialTheme.typography.bodySmall, color = BitOSColors.textTertiary)
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tags.take(4).forEach { tag ->
-                                AssistChip(
-                                    onClick = { update { d -> d.copy(tags = d.tags - tag) } },
-                                    label = { Text("#$tag", style = MaterialTheme.typography.labelSmall) },
-                                )
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                        Icon(AppIcons.Hash, contentDescription = null, tint = BitOSColors.textSecondary, modifier = Modifier.size(14.dp))
-                        space.bitos.app.ui.components.BitosPlainTextField(
-                            value = tagInput,
-                            onValueChange = { tagInput = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = BitOSColors.textPrimary),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                            ),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commitTag() }),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            placeholder = "Add tag and press space",
-                        )
-                    }
-                    recentHashtagChips(tags, caption, onAddTag = ::addTag)
-                }
-
-                // ── Settings rows ────────────────────────────────────────
-                Column(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BitOSColors.surface)
-                        .border(1.dp, BitOSColors.border, RoundedCornerShape(12.dp))
-                        .padding(BitOSSpacing.sm),
-                ) {
-                    if (state.project.mode == MemeMode.VIDEO) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = BitOSSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DetailSettingsRow(
-                                icon = AppIcons.Photo,
-                                title = "Cover image",
-                                subtitle = if (coverSet) "custom frame captured" else "first frame (capture on the editor stage)",
-                                modifier = Modifier.weight(1f),
-                            )
-                            // Cover "Edit" drops the flow back onto the
-                            // editor stage, where the video scrub row's
-                            // "Set cover" lives.
-                            TextButton(onClick = onDismiss) {
-                                Text(
-                                    "Edit",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.W600,
-                                    color = BitOSColors.primary,
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = BitOSColors.border)
-                        // MST-036: quality/size + live MB estimate right on
-                        // the post screen — fix an over-cap pick without a
-                        // round trip back to the editor.
-                        ExportPresetSection(
-                            preset = preset,
-                            manual = presetManual,
-                            durationMs = timelineSeconds * 1000L,
-                            onAuto = onPresetAuto,
-                            onPick = onPresetPick,
-                        )
-                        HorizontalDivider(color = BitOSColors.border)
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = BitOSSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DetailSettingsRow(
-                            icon = AppIcons.Globe,
-                            title = "Who can watch",
-                            subtitle = "Published publicly on Nostr",
-                            trailing = "Everyone",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    HorizontalDivider(color = BitOSColors.border)
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = BitOSSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DetailSettingsRow(
-                            icon = AppIcons.Zap,
-                            iconTint = BitOSColors.warning,
-                            title = "Zap settings",
-                            subtitle = "viewers can zap this post — off hides the zap action (advisory tag)",
-                            modifier = Modifier.weight(1f),
-                        )
-                        space.bitos.app.ui.designsystem.AppSwitch(checked = allowZaps, onCheckedChange = { value -> update { it.copy(allowZaps = value) } })
-                    }
-                    HorizontalDivider(color = BitOSColors.border)
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = BitOSSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DetailSettingsRow(
-                            icon = AppIcons.Loop,
-                            title = "Allow remix",
-                            subtitle = "others duet / remix with attribution — rides the license tag",
-                            modifier = Modifier.weight(1f),
-                        )
-                        // Off is exactly "Nostr only" (bitz/all-reserved) —
-                        // the switch and the license chips stay in sync.
-                        space.bitos.app.ui.designsystem.AppSwitch(
-                            checked = license != "bitz/all-reserved",
-                            onCheckedChange = { allow ->
-                                if (allow) {
-                                    val restored = lastRemixableLicense
-                                    update { it.copy(license = restored) }
-                                } else {
-                                    if (license != "bitz/all-reserved") lastRemixableLicense = license
-                                    update { it.copy(license = "bitz/all-reserved") }
-                                }
-                            },
-                        )
-                    }
-                    HorizontalDivider(color = BitOSColors.border)
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = BitOSSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DetailSettingsRow(
-                            icon = AppIcons.Lock,
-                            title = "Content warning",
-                            subtitle = "gate the post behind a visible warning",
-                            modifier = Modifier.weight(1f),
-                        )
-                        space.bitos.app.ui.designsystem.AppSwitch(checked = cwOn, onCheckedChange = { value -> update { it.copy(cwOn = value) } })
-                    }
-                    HorizontalDivider(color = BitOSColors.border)
-                    // MST post-details PoW (NIP-13): the RANK UI reuses the
-                    // shared PowCard pieces — PowDifficultySelector (slider +
-                    // hash bars) + PowBadge. The difficulty is mined AFTER
-                    // the media upload (the imeta must be final) and BEFORE
-                    // anything is signed — the publish machine owns it.
-                    Column(Modifier.padding(vertical = BitOSSpacing.sm)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            DetailSettingsRow(
-                                icon = AppIcons.Zap,
-                                iconTint = BitOSColors.zap,
-                                title = "Proof of work",
-                                subtitle = "anti-spam difficulty (NIP-13) — mined after upload, before signing",
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (powBits > 0) {
-                                space.bitos.app.ui.components.PowBadge(difficulty = powBits)
-                            }
-                        }
-                        space.bitos.app.ui.components.PowDifficultySelector(
-                            target = powBits,
-                            onTargetChange = { bits -> update { it.copy(powBits = bits.coerceIn(0, 30)) } },
-                        )
-                    }
-                    if (remixOf.isNotEmpty()) {
-                        HorizontalDivider(color = BitOSColors.border)
-                        Column(
-                            Modifier.padding(vertical = BitOSSpacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                "Remix · auto-attributed",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = BitOSColors.textSecondary,
-                                fontWeight = FontWeight.W600,
-                            )
-                            Text(
-                                "source ${shortRef(remixOf)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BitOSColors.textSecondary,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            )
-                            if (remixAuthor.isNotEmpty()) {
-                                Text(
-                                    "author ${shortRef(remixAuthor)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BitOSColors.textSecondary,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                )
-                            }
-                            Text(
-                                "remix + p tags are stamped on publish — keep a remixable license (CC0 / CC-BY) so the chain stays open",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BitOSColors.textTertiary,
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = BitOSColors.border)
-                    space.bitos.app.ui.components.BitosTextField(
-                        value = altText,
-                        onValueChange = { value -> update { it.copy(altText = value) } },
-                        placeholder = "Alt text (defaults to the caption)",
-                        singleLine = true,
-                        compact = true,
-                        textStyle = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = BitOSSpacing.sm),
-                    )
-                }
-
-                // ── License ──────────────────────────────────────────────
-                Column(verticalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
-                    Text("License · imeta license tag", style = MaterialTheme.typography.labelMedium, color = BitOSColors.textSecondary, fontWeight = FontWeight.W600)
-                    Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                        listOf(
-                            "CC0-1.0" to "CC0 (public)",
-                            "CC-BY-4.0" to "CC-BY",
-                            "bitz/all-reserved" to "Nostr only",
-                        ).forEach { (value, label) ->
-                            FilterChip(
-                                selected = license == value,
-                                onClick = { update { it.copy(license = value) } },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                            )
-                        }
-                    }
-                    Text(
-                        when (license) {
-                            "CC-BY-4.0" -> "CC-BY — reuse allowed with attribution. The remix chain keeps your npub attached."
-                            "bitz/all-reserved" -> "Nostr only — relays may mirror, but the license tag asks apps to block external reuploads."
-                            else -> "CC0 — anyone can remix, reuse and commercialize. Maximum spread, maximum remixes."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BitOSColors.textSecondary,
-                    )
-                }
-
-                // Prototype splits/PoW/schedule slot: the tags exist on the
-                // wire (NIP-57 zap splits, NIP-13 PoW, NIP-38 schedule) but
-                // the pipeline doesn't mine or schedule yet — say so instead
-                // of faking controls.
-                Text(
-                    "Split payments (NIP-57 zap tags), proof-of-work and scheduled publishing ship in wave 4 — this pipeline won't fake them.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BitOSColors.textSecondary,
+            if (layoutMetrics.layoutClass == space.bitos.app.ui.designsystem.BitOSLayoutClass.EXPANDED) {
+                Row(
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BitOSColors.surface)
-                        .padding(BitOSSpacing.sm),
-                )
-
-                Button(
-                    onClick = { step = 1 },
-                    colors = ButtonDefaults.buttonColors(containerColor = BitOSColors.primary, contentColor = androidx.compose.ui.graphics.Color.White),
-                    modifier = Modifier.fillMaxWidth(),
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    Text("Review preflight", fontWeight = FontWeight.W600)
-                }
-                Spacer(Modifier.height(BitOSSpacing.lg))
-            } else if (step == 1) {
-                // ── Preflight (prototype create-review) ──────────────────
-                Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.base)) {
-                    PostPreviewThumb(
-                        asset = asset,
-                        isVideo = state.project.mode == MemeMode.VIDEO && hasVideo,
-                        isGif = state.project.mode == MemeMode.GIF && gifFrameCount > 0,
-                        timelineSeconds = timelineSeconds,
-                        coverUrl = coverUrl,
-                        coverPreview = coverPreview,
-                        modifier = Modifier.size(width = 64.dp, height = 96.dp),
-                    )
-                    Column {
-                        Text(
-                            when {
-                                state.project.mode == MemeMode.VIDEO -> "Video · $timelineSeconds s · $clipCount clip${if (clipCount == 1) "" else "s"}"
-                                state.project.mode == MemeMode.GIF -> "GIF · $gifFrameCount frames"
-                                else -> "Image meme"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.W700,
-                        )
-                        Text(
-                            "imeta dims + sha256 pinned at upload${if (cwOn) " · CW on" else ""}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BitOSColors.textSecondary,
-                        )
-                        if (caption.isNotEmpty()) {
-                            // Real caption preview — the same shared NIP-27
-                            // tokenizer the feed cards render with, so
-                            // hashtags/mentions highlight exactly as they
-                            // will post.
-                            space.bitos.app.ui.components.RichText(
-                                tokens = remember(caption) {
-                                    space.bitos.core.nostr.Nip27.tokenize(caption)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .width(340.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        heroAndPreflight()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        optionCards()
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
+            } else {
+                space.bitos.app.ui.designsystem.AdaptiveContentFrame(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = BitOSSpacing.base, vertical = BitOSSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(BitOSSpacing.md),
+                    ) {
+                        heroAndPreflight()
+                        optionCards()
+                        Spacer(Modifier.height(BitOSSpacing.md))
+                    }
+                }
+            }
+
+            MemeReviewBottomBar(
+                postEnabled = hasMedia && !videoOverLimit && !coverUploading && !busy,
+                saveEnabled = hasMedia && !exporting,
+                busyStageLabel = busyStageLabel,
+                onPost = ::triggerPublish,
+                onSaveToDevice = onSaveToDevice,
+            )
+        } else {
+            space.bitos.app.ui.designsystem.AdaptiveContentFrame(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
                 Column(
                     Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BitOSColors.surface)
-                        .border(1.dp, BitOSColors.border, RoundedCornerShape(12.dp))
-                        .padding(BitOSSpacing.sm),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = BitOSSpacing.lg, vertical = BitOSSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(BitOSSpacing.base),
                 ) {
-                    val captionTags = caption.split(' ').count { it.startsWith("#") && it.length > 1 }
-                    PostPreflightRow(true, "Media ready", when {
-                        state.project.mode == MemeMode.VIDEO -> "MP4 · $timelineSeconds s"
-                        state.project.mode == MemeMode.GIF -> "GIF · $gifFrameCount frames"
-                        else -> "PNG render"
-                    })
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(true, "Caption + tags", "${if (caption.isEmpty()) "(none)" else "✓"} · ${captionTags + tags.size} t-tags")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(altText.isNotEmpty() || caption.isNotEmpty(), "Alt text", if (altText.isEmpty()) "defaults to caption" else "✓ set")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(!cwOn || cwReason.isNotEmpty(), "Content warning", if (cwOn) "gated: $cwReason" else "off")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(true, "License", license)
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(true, "Zaps", if (allowZaps) "on · viewers can zap" else "off · advisory bitz:zaps tag")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(true, "Audience", "Everyone · public post")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(true, "Relays", "${space.bitos.app.data.feed.DefaultRelays.writeUrls.size} write relays · receipt machine")
-                    HorizontalDivider(color = BitOSColors.border)
-                    PostPreflightRow(false, "Signer", "publish fails fast with a hint if no identity is imported")
-                }
-
-                publishState?.failure?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = BitOSColors.error)
-                }
-                if (coverUploading) {
-                    Text(
-                        "Uploading selected cover before public post…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BitOSColors.textSecondary,
-                    )
-                }
-                when (phase) {
-                    space.bitos.app.ui.feed.MemePublishPhase.UPLOADING -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp), color = BitOSColors.primary)
-                        Text("Uploading + hash-verifying media…", style = MaterialTheme.typography.labelSmall, color = BitOSColors.textSecondary)
-                    }
-                    space.bitos.app.ui.feed.MemePublishPhase.PUBLISHING -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp), color = BitOSColors.primary)
-                        Text("Signing + publishing to relays…", style = MaterialTheme.typography.labelSmall, color = BitOSColors.textSecondary)
-                    }
-                    space.bitos.app.ui.feed.MemePublishPhase.DONE -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.xs)) {
-                        Icon(AppIcons.CheckCircle, contentDescription = null, tint = BitOSColors.success, modifier = Modifier.size(14.dp))
-                        Text("Published — nothing was signed before the hash check ✓", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.W600, color = BitOSColors.success)
-                    }
-                    else -> {}
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(BitOSSpacing.sm)) {
-                    OutlinedButton(
-                        onClick = { step = 0 },
-                        enabled = !busy && !published,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Edit") }
-                    if (published) {
-                        Button(
-                            onClick = onPublished,
-                            colors = ButtonDefaults.buttonColors(containerColor = BitOSColors.primary, contentColor = androidx.compose.ui.graphics.Color.White),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Done", fontWeight = FontWeight.W600) }
-                    } else {
-                        Button(
-                            onClick = {
-                                onPublish(
-                                    caption,
-                                    altText,
-                                    if (cwOn) cwReason else null,
-                                    tags,
-                                    license,
-                                    allowZaps,
-                                    remixOf,
-                                    remixAuthor,
-                                    remixRelays,
-                                    remixLabel,
-                                    powBits,
-                                )
-                                step = 2
-                            },
-                            enabled = !busy && !coverUploading,
-                            colors = ButtonDefaults.buttonColors(containerColor = BitOSColors.primary, contentColor = androidx.compose.ui.graphics.Color.White),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Sign & publish", fontWeight = FontWeight.W600)
-                        }
-                    }
-                }
-                Text(
-                    "Order is fixed by protocol: media uploads & hash-verifies before anything is signed.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BitOSColors.textSecondary,
-                )
-                Spacer(Modifier.height(BitOSSpacing.lg))
-            } else if (step == 2) {
-                // ── Publishing machine (prototype #/publishing) ──────────
-                PublishMachineSection(
-                    onOpenQueue = { step = 3 },
-                    state = publishState ?: space.bitos.app.ui.feed.MemePublishUiState(),
-                    mode = state.project.mode,
-                    timelineSeconds = timelineSeconds,
-                    clipCount = clipCount,
-                    gifFrameCount = gifFrameCount,
-                    copy = copy,
-                    onRetry = {
-                        onPublish(
-                            caption,
-                            altText,
-                            if (cwOn) cwReason else null,
-                            tags,
-                            license,
-                            allowZaps,
-                            remixOf,
-                            remixAuthor,
-                            remixRelays,
-                            remixLabel,
-                            powBits,
-                        )
-                    },
-                    onLater = onDismiss,
-                    onPublished = onPublished,
-                    onSharePost = onSharePost,
+                    if (step == 2) {
+                        // ── Publishing machine (prototype #/publishing) ──────────
+                        PublishMachineSection(
+                            onOpenQueue = { step = 3 },
+                            state = publishState ?: space.bitos.app.ui.feed.MemePublishUiState(),
+                            mode = state.project.mode,
+                            timelineSeconds = timelineSeconds,
+                            clipCount = clipCount,
+                            gifFrameCount = gifFrameCount,
+                            copy = copy,
+                            onRetry = ::triggerPublish,
+                            onLater = onDismiss,
+                            onPublished = onPublished,
+                            onSharePost = onSharePost,
                     onMakeAnother = onMakeAnother,
                 )
                 Spacer(Modifier.height(BitOSSpacing.lg))
@@ -8845,7 +8534,9 @@ private fun MemePostFlowScreen(
                     onDiscard = onJobDiscard,
                     onVerify = onJobVerify,
                 )
-                Spacer(Modifier.height(BitOSSpacing.lg))
+                        Spacer(Modifier.height(BitOSSpacing.lg))
+                    }
+                }
             }
         }
     }

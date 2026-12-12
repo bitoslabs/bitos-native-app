@@ -64,6 +64,7 @@ infra/data/
 *.p12
 *.mobileprovision
 Secrets.xcconfig
+apps/android/keystore.properties
 
 .log
 .zcode
